@@ -1,0 +1,19 @@
+# data and large artefacts (never commit)
+datasets/
+merged/
+runs/
+*.zip
+
+# secrets
+.env
+*key*.txt
+
+# notebooks and Python
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# local test photos and temporary results
+mes_photos/
+my_photos/
+*.csv
