@@ -1,3 +1,0 @@
-# nadhir
-# nadhir
-# nadhirr
