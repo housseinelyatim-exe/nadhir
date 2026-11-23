@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NADHIR | Non-invasive substation monitoring in Tunisia</title>
+    <meta
+      name="description"
+      content="Explore NADHIR, a Tunisian software prototype for non-invasive transformer substation monitoring and after-hours maintenance alerts."
+    />
+    <meta name="theme-color" content="#0B1F3A" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content="NADHIR | From substation signal to maintenance response"
+    />
+    <meta
+      property="og:description"
+      content="Explore a simulated after-hours alert and the non-invasive monitoring concept behind it."
+    />
+    <meta
+      property="og:image"
+      content="https://nadhir-substation-monitoring.duskytuna3.chatgpt.site/assets/share.jpg"
+    />
+    <meta
+      property="og:image:alt"
+      content="NADHIR substation monitoring — illustrated transformer on a navy field"
+    />
+    <link rel="icon" href="assets/nadhir-logo.webp" type="image/webp" />
+    <link
+      rel="preload"
+      href="assets/fonts/cormorant-sc-600.woff"
+      as="font"
+      type="font/woff"
+      crossorigin
+    />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <svg aria-hidden="true" class="sprite" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="i-scan-eye" viewBox="0 0 24 24">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+          <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+          <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+          <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+          <circle cx="12" cy="12" r="1" />
+          <path
+            d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"
+          />
+        </symbol>
+        <symbol id="i-audio-lines" viewBox="0 0 24 24">
+          <path d="M2 10v3" />
+          <path d="M6 6v11" />
+          <path d="M10 3v18" />
+          <path d="M14 8v7" />
+          <path d="M18 5v13" />
+          <path d="M22 10v3" />
+        </symbol>
+        <symbol id="i-radio-tower" viewBox="0 0 24 24">
+          <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" />
+          <path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
+          <circle cx="12" cy="9" r="2" />
+          <path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" />
+          <path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" />
+          <path d="M9.5 18h5" />
+          <path d="m8 22 4-11 4 11" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24">
+          <path
+            d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+          />
+        </symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24">
+          <rect x="14" y="3" width="5" height="18" rx="1" />
+          <rect x="5" y="3" width="5" height="18" rx="1" />
+        </symbol>
+        <symbol id="i-skip-forward" viewBox="0 0 24 24">
+          <path d="M21 4v16" />
+          <path
+            d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"
+          />
+        </symbol>
+        <symbol id="i-rotate-ccw" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24">
+          <path d="m6 9 6 6 6-6" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 5h16" />
+          <path d="M4 12h16" />
+          <path d="M4 19h16" />
+        </symbol>
+        <symbol id="i-x" viewBox="0 0 24 24">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </symbol>
+        <symbol id="i-lightbulb" viewBox="0 0 24 24">
+          <path
+            d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+          />
+          <path d="M9 18h6" />
+          <path d="M10 22h4" />
+        </symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24">
+          <path
+            d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+          />
+        </symbol>
+        <symbol id="i-shield-check" viewBox="0 0 24 24">
+          <path
+            d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+          />
+          <path d="m9 12 2 2 4-4" />
+        </symbol>
+        <symbol id="i-scan-line" viewBox="0 0 24 24">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+          <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+          <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+          <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+          <path d="M7 12h10" />
+        </symbol>
+        <symbol id="i-sliders-horizontal" viewBox="0 0 24 24">
+          <path d="M10 5H3" />
+          <path d="M12 19H3" />
+          <path d="M14 3v4" />
+          <path d="M16 17v4" />
+          <path d="M21 12h-9" />
+          <path d="M21 19h-5" />
+          <path d="M21 5h-7" />
+          <path d="M8 10v4" />
+          <path d="M8 12H3" />
+        </symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24">
+          <path
+            d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"
+          />
+          <circle cx="12" cy="13" r="3" />
+        </symbol>
+        <symbol id="i-phone" viewBox="0 0 24 24">
+          <path
+            d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"
+          />
+        </symbol>
+        <symbol id="i-monitor" viewBox="0 0 24 24">
+          <rect width="20" height="14" x="2" y="3" rx="2" />
+          <line x1="8" x2="16" y1="21" y2="21" />
+          <line x1="12" x2="12" y1="17" y2="21" />
+        </symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24">
+          <path d="m12 14 4-4" />
+          <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+        </symbol>
+        <symbol id="i-map-pin" viewBox="0 0 24 24">
+          <path
+            d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"
+          />
+          <circle cx="12" cy="10" r="3" />
+        </symbol>
+        <symbol id="i-circle-user-round" viewBox="0 0 24 24">
+          <path d="M17.925 20.056a6 6 0 0 0-11.851.001" />
+          <circle cx="12" cy="11" r="4" />
+          <circle cx="12" cy="12" r="10" />
+        </symbol>
+        <symbol id="i-building" viewBox="0 0 24 24">
+          <path d="M12 10h.01" />
+          <path d="M12 14h.01" />
+          <path d="M12 6h.01" />
+          <path d="M16 10h.01" />
+          <path d="M16 14h.01" />
+          <path d="M16 6h.01" />
+          <path d="M8 10h.01" />
+          <path d="M8 14h.01" />
+          <path d="M8 6h.01" />
+          <path d="M9 22v-3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" />
+          <rect x="4" y="2" width="16" height="20" rx="2" />
+        </symbol>
+        <symbol id="i-mail" viewBox="0 0 24 24">
+          <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+          <rect x="2" y="4" width="20" height="16" rx="2" />
+        </symbol>
+      </defs>
+    </svg>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top dark">
+      <div class="mast wrap">
+        <a class="brand" href="#home" aria-label="NADHIR home"
+          ><img
+            class="mark"
+            src="assets/nadhir-mark.webp"
+            width="215"
+            height="132"
+            alt="" /><img
+            class="word"
+            src="assets/nadhir-name.webp"
+            width="360"
+            height="63"
+            alt=""
+        /></a>
+        <button
+          class="menu"
+          id="menu-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="navigation"
+        >
+          Menu
+          <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+        </button>
+        <nav id="navigation" aria-label="Main navigation">
+          <a href="#home" aria-current="location">Home</a
+          ><a href="#about">About</a><a href="#solution">Solution</a
+          ><a href="#demo">Demo</a><a href="#values">Values</a
+          ><a href="#team">Team</a><a href="#partners">Partners</a
+          ><a class="nav-contact" href="#contact">Contact</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" tabindex="-1">
+      <!-- Home | the product and its context -->
+      <section id="home" class="dark hero" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="micro">Non-invasive substation monitoring</p>
+            <h1 id="hero-title">An alarm sounds <span>Who hears it?</span></h1>
+            <p class="intro">
+              NADHIR is a non-invasive monitoring concept for Tunisian
+              factories. It’s designed to read existing transformer instruments
+              and alert the on-call team when a dial climbs or a siren sounds.
+            </p>
+            <div class="actions">
+              <a href="#demo" id="hero-demo" class="btn primary"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-play"></use>
+                </svg>
+                See NADHIR in Action</a
+              ><a class="text-btn" href="#solution">Discover the Solution</a>
+            </div>
+          </div>
+          <figure class="model-plate" aria-labelledby="model-caption">
+            <div class="product-viewer" data-product-viewer>
+              <img
+                data-viewer-poster
+                src="assets/images/model-poster.webp"
+                width="920"
+                height="735"
+                fetchpriority="high"
+                alt="Concept design for the proposed NADHIR enclosure, showing its camera lens and microphone openings."
+              />
+              <canvas
+                data-viewer-canvas
+                aria-label="3D NADHIR enclosure. Drag to rotate, or use the arrow keys. Press Escape to leave."
+                tabindex="-1"
+                hidden
+              ></canvas>
+              <div class="viewer-tools">
+                <button
+                  type="button"
+                  class="viewer-toggle"
+                  data-viewer-toggle
+                  aria-pressed="false"
+                >
+                  Explore in 3D
+                </button>
+                <div
+                  class="viewer-adjust"
+                  role="group"
+                  aria-label="Model view controls"
+                >
+                  <button
+                    type="button"
+                    data-viewer-action="out"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    data-viewer-action="in"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    data-viewer-action="reset"
+                    aria-label="Reset model view"
+                    title="Reset view"
+                  >
+                    ↺
+                  </button>
+                </div>
+              </div>
+              <span data-viewer-status class="sr-only" role="status"></span>
+            </div>
+            <figcaption id="model-caption">
+              <span>NADHIR monitoring box</span><span>Concept model</span>
+            </figcaption>
+            <p class="viewer-help">Drag to rotate. Use + and − to zoom.</p>
+          </figure>
+        </div>
+        <div class="signal-strip">
+          <div class="wrap">
+            <div class="signal">
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-scan-eye"></use>
+              </svg>
+              Optical dial readings
+            </div>
+            <div class="signal">
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-audio-lines"></use>
+              </svg>
+              Acoustic alarm detection
+            </div>
+            <div class="signal">
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-radio-tower"></use>
+              </svg>
+              SMS &amp; voice escalation
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- About | the unattended substation -->
+      <section id="about" class="section about wrap split">
+        <div>
+          <p class="section-label">About NADHIR</p>
+          <h2>The gap between an alarm and a response</h2>
+        </div>
+        <div class="prose">
+          <p class="lead">
+            At 2 a.m., a dial can keep climbing in an empty substation. A
+            warning light may be working exactly as intended while the
+            maintenance team remains unaware.
+          </p>
+          <p>
+            We’re developing NADHIR for Tunisian factories that already have
+            instruments and local alarms. Our aim is to get those signals to the
+            people who can investigate, using an affordable monitoring box that
+            leaves the certified electrical installation intact.
+          </p>
+          <p>
+            The software prototype runs on simulated readings. The physical box
+            has yet to be connected.
+          </p>
+        </div>
+      </section>
+      <!-- Solution | how a signal reaches a person -->
+      <section id="solution" class="section solution">
+        <div class="wrap">
+          <p class="section-label">Our solution</p>
+          <div class="solution-top">
+            <h2>From dial to decision</h2>
+            <p>
+              One additional monitoring layer alongside the substation’s
+              certified electrical protection.
+            </p>
+          </div>
+          <ol class="process">
+            <li>
+              <div class="stage">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-camera"></use></svg
+                ><span>01</span>
+              </div>
+              <h3>Observe</h3>
+              <p>
+                A camera would read existing dials and warning lights. A
+                microphone would listen for the local siren.
+              </p>
+            </li>
+            <li>
+              <div class="stage">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-activity"></use></svg
+                ><span>02</span>
+              </div>
+              <h3>Interpret</h3>
+              <p>
+                Software checks readings over time for a rising trend, a crossed
+                threshold or an active alarm.
+              </p>
+            </li>
+            <li>
+              <div class="stage">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-phone"></use></svg
+                ><span>03</span>
+              </div>
+              <h3>Notify</h3>
+              <p>
+                Planned escalation rules route an SMS to the on-call contact,
+                then a voice call if the alert goes unanswered.
+              </p>
+            </li>
+            <li>
+              <div class="stage">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-monitor"></use></svg
+                ><span>04</span>
+              </div>
+              <h3>Review</h3>
+              <p>
+                The dashboard brings current readings, past alerts and recent
+                activity into one view for the next maintenance decision.
+              </p>
+            </li>
+          </ol>
+          <p class="benefit">
+            After hours, remote notification could reduce the need for routine
+            checks and give staff more time to investigate a developing fault
+            before it interrupts production. Observing existing instruments also
+            limits retrofit work.
+          </p>
+        </div>
+      </section>
+      <!-- Demo | a self-contained, browser-only simulation -->
+      <section id="demo" class="section wrap">
+        <p class="section-label">Interactive demonstration</p>
+        <div class="demo-intro">
+          <h2>Follow an alert on the night shift</h2>
+          <p>
+            Run a simulated oil-temperature rise. See the reading, the warning
+            and the proposed handoff to the on-call team.
+          </p>
+        </div>
+        <div id="simulation" class="console dark">
+          <div class="console-head">
+            <div class="console-title">
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-activity"></use>
+              </svg>
+              <h3>Substation monitor</h3>
+            </div>
+            <span class="state-tag">Simulated data</span>
+          </div>
+          <div class="readouts">
+            <div class="dialbox">
+              <svg viewBox="0 0 200 138" class="dial" aria-hidden="true">
+                <defs>
+                  <path id="dial-track" pathLength="120" d="M 17 112 A 83 83 0 0 1 183 112" />
+                </defs>
+                <g fill="none" stroke-width="7" stroke-linecap="round">
+                  <use href="#dial-track" stroke="#526983" />
+                  <use href="#dial-track" id="dial-level" stroke="currentColor"
+                    stroke-dasharray="120 120" stroke-dashoffset="56" />
+                </g>
+                <path d="M 17 112 h 7 M 41.3 53.3 l 4.9 4.9 M 100 29 v 7 M 158.7 53.3 l -4.9 4.9 M 183 112 h -7"
+                  fill="none" stroke="#F4F1E8" stroke-width="1.5" />
+                <g transform="translate(100 112)">
+                  <path id="needle" d="M 0 0 L -73 0" transform="rotate(96)" />
+                  <circle r="5" fill="#D99A32" />
+                </g>
+                <text x="17" y="132" text-anchor="middle">0</text>
+                <text x="100" y="17" text-anchor="middle">60</text>
+                <text x="193" y="132" text-anchor="end">120 °C</text>
+              </svg>
+              <div>
+                <span class="caption">Oil temperature</span
+                ><strong class="temp"
+                  ><span id="degrees">64</span><small> °C</small></strong
+                >
+              </div>
+            </div>
+            <div class="event" aria-live="polite" aria-atomic="true">
+              <span class="event-time mono" id="event-time"
+                >02:00 · Observation</span
+              >
+              <h4 id="event-title">Routine reading</h4>
+              <p id="event-body">
+                The simulated camera reads the oil dial. Its value enters the
+                station history.
+              </p>
+            </div>
+          </div>
+          <div class="console-foot">
+            <div class="console-controls">
+              <button id="run" type="button" class="btn primary">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-play"></use>
+                </svg>
+                <span>Run scenario</span></button
+              ><button id="next" type="button" class="icon-btn">
+                Next step
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-skip-forward"></use>
+                </svg>
+              </button>
+            </div>
+            <div class="progress">
+              <span id="step-counter" class="mono">1 / 5</span
+              ><span class="tick on"></span><span class="tick"></span
+              ><span class="tick"></span><span class="tick"></span
+              ><span class="tick"></span>
+            </div>
+          </div>
+        </div>
+        <div id="video-slot" hidden></div>
+        <div id="video-placeholder" class="video-row">
+          <button
+            id="video-info"
+            type="button"
+            aria-controls="video-help"
+            aria-expanded="false"
+          >
+            <span class="play-disc"
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-play"></use></svg
+            ></span>
+            Demo video
+          </button>
+          <p id="video-help" hidden>
+            The team hasn’t released a recording yet. Use “Run scenario” above
+            to explore the simulated sequence.
+          </p>
+        </div>
+      </section>
+      <!-- Values -->
+      <section id="values" class="section values">
+        <div class="wrap">
+          <p class="section-label">Our values</p>
+          <h2>Principles behind the design</h2>
+          <div class="values-grid">
+            <div>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-lightbulb"></use>
+              </svg>
+              <h3>Innovation</h3>
+              <p>Give familiar dials a new way to communicate.</p>
+            </div>
+            <div>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-activity"></use>
+              </svg>
+              <h3>Reliability</h3>
+              <p>Keep a traceable record of readings and alert events.</p>
+            </div>
+            <div>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-shield-check"></use>
+              </svg>
+              <h3>Safety</h3>
+              <p>
+                Keep certified protection in place and maintenance decisions
+                with qualified people.
+              </p>
+            </div>
+            <div>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-scan-line"></use>
+              </svg>
+              <h3>Prevention</h3>
+              <p>
+                Make a gradual change visible while there is time to
+                investigate.
+              </p>
+            </div>
+            <div>
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-sliders-horizontal"></use>
+              </svg>
+              <h3>Simplicity</h3>
+              <p>Show what changed and who needs to know.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- Member profiles and partner logos are rendered from js/config.js. -->
+      <section id="team" class="section wrap">
+        <p class="section-label">Our team</p>
+        <div class="team-head">
+          <h2>The Architects</h2>
+          <p>
+            Meet the people behind NADHIR’s monitoring hardware and alert software.
+          </p>
+        </div>
+        <div id="team-list" class="people"></div>
+        <noscript
+          ><p>
+            Enable JavaScript to view the team profiles.
+          </p></noscript
+        >
+      </section>
+      <section id="partners" class="section partners">
+        <div class="wrap split">
+          <div>
+            <p class="section-label">Partners</p>
+            <h2>Industrial collaboration</h2>
+            <p class="prose partnership-copy">
+              Our partners bring a factory-floor perspective to how NADHIR approaches
+              substation monitoring in Tunisia.
+            </p>
+          </div>
+          <div id="partner-list" class="partner-list"></div>
+        </div>
+      </section>
+      <!-- Contact | delivery is enabled only with a configured public form endpoint. -->
+      <section id="contact" class="section dark">
+        <div class="wrap contact-grid">
+          <div class="contact-copy">
+            <p class="section-label">Contact</p>
+            <h2>Let’s talk about your substation</h2>
+            <p>
+              Describe the instruments on site, ask for a demonstration, or tell
+              us how you’d like to collaborate.
+            </p>
+            <dl class="details">
+              <div>
+                <dt>Location</dt>
+                <dd id="contact-location">To be confirmed</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd id="contact-email">To be confirmed</dd>
+              </div>
+              <div>
+                <dt>Telephone</dt>
+                <dd id="contact-phone">To be confirmed</dd>
+              </div>
+            </dl>
+          </div>
+          <form id="inquiry" method="post">
+            <fieldset id="inquiry-fields">
+              <legend class="sr-only">Inquiry details</legend>
+              <div class="form-grid">
+                <label class="field"
+                  >Full name<input
+                    name="name"
+                    autocomplete="name"
+                    required
+                    maxlength="120" /></label
+                ><label class="field"
+                  >Company or organization<input
+                    name="company"
+                    autocomplete="organization"
+                    required
+                    maxlength="180" /></label
+                ><label class="field"
+                  >Professional role<input
+                    name="role"
+                    autocomplete="organization-title"
+                    required
+                    maxlength="120" /></label
+                ><label class="field"
+                  >Email address<input
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    required
+                    maxlength="254" /></label
+                ><label class="field full"
+                  >Message<textarea
+                    name="message"
+                    required
+                    rows="4"
+                    maxlength="5000"
+                  ></textarea>
+                </label>
+              </div>
+            </fieldset>
+            <label class="trap" aria-hidden="true"
+              >Leave this empty<input
+                name="_gotcha"
+                tabindex="-1"
+                autocomplete="off"
+            /></label>
+            <button
+              type="submit"
+              id="send"
+              aria-describedby="form-status"
+              class="btn primary form-button"
+              disabled
+            >
+              Send inquiry
+            </button>
+            <p class="form-note" id="form-status" role="status"></p>
+            <noscript><p>Enable JavaScript to send your inquiry.</p></noscript>
+          </form>
+        </div>
+      </section>
+    </main>
+    <footer class="dark">
+      <div class="wrap">
+        <a class="brand" href="#home" aria-label="NADHIR home"
+          ><img
+            class="mark"
+            src="assets/nadhir-mark.webp"
+            width="215"
+            height="132"
+            alt="" /><img
+            class="word"
+            src="assets/nadhir-name.webp"
+            width="360"
+            height="63"
+            alt=""
+        /></a>
+        <p>Substation monitoring · Tunisia</p>
+        <a href="#home">Back to top</a>
+      </div>
+    </footer>
+    <script src="js/config.js" defer></script>
+    <script src="js/main.js" defer></script>
+    <script src="js/model3d.js" defer></script>
+  </body>
+</html>
