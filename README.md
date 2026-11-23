@@ -8,10 +8,21 @@ NADHIR is a non-invasive monitoring prototype for transformer substations. It wa
 nadhir/
 ├── vision/            Computer vision: reads analog dials and alarm lamps from images (YOLOv8)
 ├── alarm-listener/    Audio: detects an alarm sound from a microphone and sends a Telegram alert
+├── box/               On-site program: camera + microphone -> vision + audio -> rules -> dashboard
+├── dashboard/         Flask API + SQLite + React dashboard (and a simulator for demos)
 └── website/           Landing page with an interactive 3D substation model (static HTML/JS)
 ```
 
-Each folder is independent and has its own README and dependencies.
+How the parts connect:
+
+```
+camera ──► vision ──┐
+                    ├──► box (rules) ──► dashboard API ──► dashboard (http://localhost:5173)
+microphone ► alarm ─┘                         ▲
+                       simulator (demo data) ─┘
+```
+
+Each folder has its own README.
 
 ## Quick start
 
@@ -30,6 +41,14 @@ cd alarm-listener
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python live_alarm.py record
 .venv/bin/python live_alarm.py listen --dry-run
+```
+
+**Dashboard + box** (see `dashboard/README.md` and `box/README.md`)
+
+```bash
+cd dashboard/backend && .venv/bin/python api.py            # terminal 1: API
+vision/.venv/bin/python box/nadhir_box.py --source 0        # terminal 2 (repo root): real sensors
+cd dashboard/frontend && npm run dev                        # terminal 3: http://localhost:5173
 ```
 
 **Website**
