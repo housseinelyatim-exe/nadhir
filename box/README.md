@@ -48,7 +48,7 @@ vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of ph
 
 | Option | Default | Use |
 |---|---|---|
-| `--source` | `0` | Camera index, image file or folder |
+| `--source` | `0` | Camera index, `picam` (Raspberry Pi camera module), image file or folder |
 | `--interval` | `5` | Seconds between readings |
 | `--api` | `http://127.0.0.1:8080` | Dashboard API |
 | `--no-audio` | off | Run without the microphone |
@@ -57,6 +57,9 @@ vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of ph
 | `--once` | off | Send one reading and stop |
 | `--dry-run` | off | Print the JSON instead of sending it |
 | `--snapshot FILE` | off | Save each image with the detected dials/lamps drawn on it, to aim the camera |
+| `--gpio` | off | Raspberry Pi: show the state on LEDs and a buzzer (pins in `box_config.json` → `gpio`) |
+
+On a Raspberry Pi, `box/pi/install.sh` installs everything and runs the box as a service. See [`RASPBERRY_PI.md`](../RASPBERRY_PI.md).
 
 If the box stops sending, the dashboard switches to SYSTEM_OFFLINE after 30 s.
 

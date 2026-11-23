@@ -25,3 +25,4 @@ dist/
 # Device check snapshots
 box/camera_*.jpg
 box/snapshot*.jpg
+box/pi/box.env

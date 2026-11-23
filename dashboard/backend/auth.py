@@ -21,7 +21,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 HERE = Path(__file__).resolve().parent
 SESSION_HOURS = 12
 MAX_FAILURES, BLOCK_SECONDS = 5, 300
-PUBLIC = {"/api/login", "/api/logout", "/api/me"}
+PUBLIC = {"/api/login", "/api/logout", "/api/me"}   # plus the built dashboard files (endpoint "frontend")
 # Spent on unknown usernames too, so response time doesn't reveal which usernames exist.
 DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
@@ -57,7 +57,7 @@ def init_app(app, get_db):
 
     @app.before_request
     def require_login():
-        if request.method == "OPTIONS" or request.path in PUBLIC:
+        if request.method == "OPTIONS" or request.path in PUBLIC or request.endpoint == "frontend":
             return None
         if session.get("user") or is_device():
             return None

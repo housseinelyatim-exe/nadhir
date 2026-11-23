@@ -4,13 +4,17 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, send_from_directory
 
 import auth
 
 DB_FILE = os.getenv("NADHIR_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "nadhir.db"))
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
 PORT = int(os.getenv("API_PORT", "8080"))
+# Built dashboard (npm run build). When it exists the API also serves the dashboard, so one
+# process on one port is enough (used on the Raspberry Pi; Vite is only needed for development).
+FRONTEND_DIST = os.getenv("NADHIR_FRONTEND", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                          "..", "frontend", "dist"))
 
 if not os.path.exists(SCHEMA_FILE):
     sys.exit("schema.sql must sit next to api.py — take it from the team repository")
@@ -445,6 +449,17 @@ def get_config():
         instruments=[dict(x) for x in db.execute("SELECT * FROM instruments ORDER BY kind, instrument_id")],
         contacts=[dict(x) for x in db.execute("SELECT * FROM contacts ORDER BY escalation_order")],
         settings={row["key"]: row["value"] for row in db.execute("SELECT key, value FROM settings")})
+
+
+# ── built dashboard (optional) ───────────────────────────────────────────
+@app.get("/", defaults={"path": ""})
+@app.get("/<path:path>")
+def frontend(path):
+    if path.startswith("api/") or not os.path.isdir(FRONTEND_DIST):
+        return jsonify(error="not found"), 404
+    if path and os.path.isfile(os.path.join(FRONTEND_DIST, path)):
+        return send_from_directory(FRONTEND_DIST, path)
+    return send_from_directory(FRONTEND_DIST, "index.html")
 
 
 if __name__ == "__main__":

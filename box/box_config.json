@@ -9,5 +9,6 @@
     {"lamp_id": "alarm_red",    "color": "red",    "roi": null},
     {"lamp_id": "alarm_orange", "color": "orange", "roi": null},
     {"lamp_id": "run_green",    "color": "green",  "roi": null}
-  ]
+  ],
+  "gpio": {"green": 17, "orange": 27, "red": 22, "buzzer": 23}
 }

@@ -44,13 +44,27 @@ def log(msg):
 
 # ── images ───────────────────────────────────────────────────────────────
 class ImageSource:
-    """A camera index ("0"), one image file, or a folder of images (cycled in name order)."""
+    """A camera index ("0"), "picam" (Raspberry Pi camera module), one image file,
+    or a folder of images (cycled in name order)."""
 
     def __init__(self, spec):
         import cv2
-        self.cv2, self.cap, self.files, self.i = cv2, None, [], 0
+        self.cv2, self.cap, self.picam, self.files, self.i = cv2, None, None, [], 0
         path = Path(spec).expanduser()
-        if spec.isdigit():
+        if spec == "picam":
+            try:
+                from picamera2 import Picamera2  # apt install python3-picamera2 (venv with --system-site-packages)
+            except ImportError:
+                raise ValueError("picamera2 is not installed: sudo apt install python3-picamera2, and create "
+                                 "the venv with --system-site-packages (see RASPBERRY_PI.md)")
+            self.picam = Picamera2()
+            # "RGB888" is stored B, G, R in memory, which is the order OpenCV expects
+            self.picam.configure(self.picam.create_still_configuration(
+                main={"size": (1640, 1232), "format": "RGB888"}, buffer_count=2))
+            self.picam.start()
+            time.sleep(2)                         # auto exposure / white balance settle
+            self.label = "Raspberry Pi camera"
+        elif spec.isdigit():
             from check_devices import open_camera
             self.cap = open_camera(cv2, int(spec))
             if not self.cap.isOpened():
@@ -70,6 +84,12 @@ class ImageSource:
             raise ValueError(f"{spec} is not a camera index, an image or a folder")
 
     def grab(self):
+        if self.picam is not None:
+            try:
+                return self.picam.capture_array("main")
+            except Exception as e:
+                log(f"Pi camera capture failed: {e}")
+                return None
         if self.cap is not None:
             for _ in range(4):                    # drop frames buffered since the last reading
                 self.cap.grab()
@@ -120,6 +140,42 @@ class SirenMonitor:
         detected = time.monotonic() - self.last_hit <= self.hold
         margin = abs(self.score - self.threshold) / self.threshold
         return {"detected": detected, "confidence": round(min(1.0, 0.5 + margin / 2), 2)}
+
+
+# ── local lights and buzzer (Raspberry Pi GPIO, optional) ───────────────
+class Indicator:
+    """Shows the state on the box itself, so it works even when the network is down.
+    NORMAL: green on. WATCH: orange on. INTERVENE_NOW: red blinking + buzzer beeping.
+    No image / API down: orange blinking slowly. Pins (BCM numbers) come from box_config.json "gpio"."""
+
+    def __init__(self, pins):
+        from gpiozero import LED, Buzzer         # preinstalled on Raspberry Pi OS
+        self.green, self.orange, self.red = LED(pins["green"]), LED(pins["orange"]), LED(pins["red"])
+        self.buzzer = Buzzer(pins["buzzer"]) if pins.get("buzzer") is not None else None
+        self.shown = None
+
+    def show(self, state):
+        if state == self.shown:
+            return
+        self.shown = state
+        for out in (self.green, self.orange, self.red, self.buzzer):
+            if out is not None:
+                out.off()
+        if state == "NORMAL":
+            self.green.on()
+        elif state == "WATCH":
+            self.orange.on()
+        elif state == "INTERVENE_NOW":
+            self.red.blink(on_time=0.3, off_time=0.3)
+            if self.buzzer:
+                self.buzzer.beep(on_time=0.3, off_time=0.7)
+        else:                                     # "FAULT": no image or dashboard unreachable
+            self.orange.blink(on_time=0.2, off_time=1.8)
+
+    def close(self):
+        for out in (self.green, self.orange, self.red, self.buzzer):
+            if out is not None:
+                out.close()
 
 
 # ── vision → dashboard format ────────────────────────────────────────────
@@ -220,7 +276,8 @@ def save_snapshot(frame, vision, debug, path):
 # ── main loop ────────────────────────────────────────────────────────────
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", default="0", help="camera index (default 0), an image file or a folder of images")
+    p.add_argument("--source", default="0",
+                   help='camera index (default 0), "picam" (Raspberry Pi camera), an image file or a folder of images')
     p.add_argument("--api", default=os.environ.get("API_URL", "http://127.0.0.1:8080"), help="dashboard API URL")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="dial calibration and lamp colours")
     p.add_argument("--interval", type=float, default=5, help="seconds between readings")
@@ -233,6 +290,8 @@ def main():
     p.add_argument("--audio-device", type=int, default=None)
     p.add_argument("--siren-threshold", type=float, default=0.23)
     p.add_argument("--siren-hold", type=float, default=10, help="seconds a siren match stays 'detected'")
+    p.add_argument("--gpio", action="store_true",
+                   help='Raspberry Pi: show the state on LEDs and a buzzer (pins in box_config.json "gpio")')
     args = p.parse_args()
 
     config = json.loads(args.config.read_text(encoding="utf-8"))
@@ -261,6 +320,14 @@ def main():
         except Exception as e:
             log(f"Audio off: {e}")
 
+    indicator = None
+    if args.gpio:
+        try:
+            indicator = Indicator(config["gpio"])
+            log(f"GPIO lights on: {config['gpio']}")
+        except Exception as e:
+            log(f"GPIO off: {e}")
+
     token_file = ROOT / "dashboard" / "backend" / ".device_token"
     token = os.environ.get("NADHIR_DEVICE_TOKEN", "").strip() or (
         token_file.read_text().strip() if token_file.exists() else "")
@@ -275,6 +342,8 @@ def main():
         frame = source.grab()
         if frame is None:
             log("No image from the source; nothing sent (the dashboard will go SYSTEM_OFFLINE)")
+            if indicator:
+                indicator.show("FAULT")
         else:
             vision, debug = nr.read_image_debug(frame)
             if args.snapshot:
@@ -308,6 +377,9 @@ def main():
                     send_telegram(f"NADHIR {result.state.replace('_', ' ')}: {result.trigger}")
             if sent:
                 previous = result.state
+            if indicator:                         # local lights follow the state even if the API is down
+                indicator.show(result.state if sent or args.dry_run else
+                               ("INTERVENE_NOW" if result.state == "INTERVENE_NOW" else "FAULT"))
         if args.once:
             return
         time.sleep(max(0.0, args.interval - (time.monotonic() - started)))
