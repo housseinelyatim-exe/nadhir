@@ -60,3 +60,5 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
 See each module's README for details, calibration and limitations.
+
+**Testing on Windows with an NVIDIA GPU** (camera, microphone, dashboard, login): see [TESTING_WINDOWS.md](TESTING_WINDOWS.md).

@@ -21,3 +21,7 @@ dist/
 # Dashboard login secrets (generated on first start)
 .secret_key
 .device_token
+
+# Device check snapshots
+box/camera_*.jpg
+box/snapshot*.jpg
