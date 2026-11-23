@@ -12,3 +12,8 @@ __pycache__/
 # Secrets
 .env
 .env.*
+
+# Dashboard
+node_modules/
+dist/
+*.db
