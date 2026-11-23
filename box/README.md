@@ -56,8 +56,16 @@ vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of ph
 | `--siren-threshold` | `0.23` | Match score that counts as the alarm |
 | `--once` | off | Send one reading and stop |
 | `--dry-run` | off | Print the JSON instead of sending it |
+| `--snapshot FILE` | off | Save each image with the detected dials/lamps drawn on it, to aim the camera |
 
 If the box stops sending, the dashboard switches to SYSTEM_OFFLINE after 30 s.
+
+## Check the camera and microphone
+
+```bash
+vision/.venv/bin/python box/check_devices.py --listen 5     # lists devices, saves box/camera_N.jpg, shows mic level
+vision/.venv/bin/python box/make_test_dial.py 62 dial.jpg   # draws a test gauge (needle at 62 %)
+```
 
 ## Calibration (`box_config.json`)
 
