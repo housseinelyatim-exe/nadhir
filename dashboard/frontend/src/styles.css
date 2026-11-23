@@ -234,3 +234,31 @@ summary { cursor: pointer; }
   td, th { padding-block: .55em; }
   .threshold-pair { padding-top: .5em; }
 }
+/* Login screen and account box */
+.login-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px;
+  background: linear-gradient(180deg, #0b233cd9, #0b233cf2), url('/assets/blue-background.png') center bottom / cover no-repeat, #0b233c; }
+.login-screen > .message { color: #f3f6f8; }
+.login-card { width: min(100%, 400px); display: grid; gap: 14px; padding: 34px 30px 30px; border-radius: 14px;
+  background: #faf7f1; border: 1px solid var(--line); box-shadow: 0 20px 50px #0008; }
+.login-brand { width: 92px; aspect-ratio: 1.04; margin: 0 auto 4px; overflow: hidden; position: relative; border-radius: 12px; background: #0b233c; }
+.login-brand img { position: absolute; width: 183%; left: -42%; top: -47%; filter: grayscale(1) contrast(2.3); mix-blend-mode: screen; }
+.login-card h1 { font-size: 34px; letter-spacing: -.03em; text-align: center; }
+.login-card .caption { margin: -8px 0 6px; }
+.login-card label { display: grid; gap: 6px; font-size: 15px; font-weight: 600; }
+.login-card input { font: inherit; font-weight: 400; color: var(--ink); padding: .6em .8em; border: 1px solid #c4c4c4; border-radius: 8px; background: #fff; }
+.login-card input:focus-visible, .login-card button:focus-visible, .account button:focus-visible { outline: 3px solid #4b8bb7; outline-offset: 2px; }
+.login-card button { font: inherit; font-weight: 600; margin-top: 6px; padding: .7em; border: 0; border-radius: 8px; color: #fff; background: #245682; cursor: pointer; }
+.login-card button:hover { background: #1c4769; }
+.login-card button:disabled { opacity: .65; cursor: wait; }
+.login-error { font-size: 14px; color: #882a1d; background: #f7dcd5; border-radius: 6px; padding: .55em .8em; }
+.rail { display: flex; flex-direction: column; }
+.account { margin-top: auto; padding: 16px 5.5% 20px; display: grid; gap: 6px; font-size: clamp(13px, calc(1 * var(--u)), 17px); }
+.account > span, .account button { display: flex; align-items: center; gap: .7em; padding: .5em .95em; color: inherit; min-width: 0; }
+.account > span span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account button { font: inherit; background: #ffffff14; border: 1px solid #ffffff26; border-radius: 8px; cursor: pointer; }
+.account button:hover { background: #ffffff26; }
+@media(max-width:860px) {
+  .account { padding: 10px 4px 14px; font-size: 10px; }
+  .account > span, .account button { flex-direction: column; gap: 3px; padding: 6px 2px; text-align: center; }
+  .account > span span { max-width: 100%; }
+}

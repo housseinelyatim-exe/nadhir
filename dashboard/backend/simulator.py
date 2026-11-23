@@ -13,6 +13,11 @@ from flask import Flask, jsonify, render_template, request
 API_URL = os.getenv("API_URL", "http://localhost:8080")
 PORT = int(os.getenv("SIM_PORT", 5001))
 SITE_ID = "site-01"
+# The API only accepts devices that send its token (created by api.py on first start).
+_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".device_token")
+DEVICE_TOKEN = os.getenv("NADHIR_DEVICE_TOKEN") or (
+    open(_TOKEN_FILE).read().strip() if os.path.exists(_TOKEN_FILE) else "")
+HEADERS = {"X-Device-Token": DEVICE_TOKEN}
 INTERVAL = (2, 5)                    # seconds between readings
 
 # base value, noise (std-dev), WATCH and limit thresholds
@@ -71,7 +76,7 @@ def post(path, payload, force=False):
     if not state["send_to_api"] and not force:
         return True                              # standalone: pretend it went fine
     try:
-        r = requests.post(API_URL + path, json=payload, timeout=3)
+        r = requests.post(API_URL + path, json=payload, headers=HEADERS, timeout=3)
         ok = r.status_code < 300
         if not ok:                               # 404 / 422 / 500 — the payload was NOT stored
             error(f"API {path} -> HTTP {r.status_code}: {r.text.strip()[:120]}")
@@ -285,7 +290,7 @@ def selftest():
     if ok:
         state["sent"]["readings"] += 1
         try:
-            db_path = requests.get(API_URL + "/api/state", timeout=3).json().get("db_path")
+            db_path = requests.get(API_URL + "/api/state", headers=HEADERS, timeout=3).json().get("db_path")
         except requests.RequestException:
             db_path = None
         return jsonify(ok=True, detail="stored · db: " + (db_path or API_URL))

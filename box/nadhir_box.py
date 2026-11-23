@@ -144,13 +144,14 @@ def to_dashboard(vision, lamp_colors):
 
 # ── dashboard API ────────────────────────────────────────────────────────
 class Dashboard:
-    def __init__(self, url, dry_run):
+    def __init__(self, url, dry_run, token):
         self.url, self.dry_run = url.rstrip("/"), dry_run
+        self.headers = {"X-Device-Token": token}
 
     def thresholds(self):
         """Watch / limit thresholds from the Settings screen, so the dashboard stays the source of truth."""
         try:
-            items = requests.get(self.url + "/api/config", timeout=3).json()["instruments"]
+            items = requests.get(self.url + "/api/config", headers=self.headers, timeout=3).json()["instruments"]
             found = {i["instrument_id"]: {"watch": i["watch_threshold"], "limit": i["limit_threshold"],
                                           "max_rise_per_min": i["max_rise_per_min"]}
                      for i in items if i["kind"] == "dial" and i["watch_threshold"] is not None}
@@ -165,9 +166,13 @@ class Dashboard:
             print(json.dumps(payload, indent=2, ensure_ascii=False), flush=True)
             return True
         try:
-            r = requests.post(self.url + path, json=payload, timeout=5)
+            r = requests.post(self.url + path, json=payload, headers=self.headers, timeout=5)
         except requests.RequestException as e:
             log(f"API unreachable ({e.__class__.__name__}): is dashboard/backend/api.py running on {self.url}?")
+            return False
+        if r.status_code == 401:
+            log("API refused the device token: set NADHIR_DEVICE_TOKEN to the value in "
+                "dashboard/backend/.device_token (or run the box on the same machine as the API)")
             return False
         if r.status_code >= 300:
             log(f"API {path} -> HTTP {r.status_code}: {r.text.strip()[:300]}")
@@ -229,7 +234,10 @@ def main():
         except Exception as e:
             log(f"Audio off: {e}")
 
-    api = Dashboard(args.api, args.dry_run)
+    token_file = ROOT / "dashboard" / "backend" / ".device_token"
+    token = os.environ.get("NADHIR_DEVICE_TOKEN", "").strip() or (
+        token_file.read_text().strip() if token_file.exists() else "")
+    api = Dashboard(args.api, args.dry_run, token)
     thresholds = api.thresholds()
     history = {}                                   # dial_id -> recent (time, value), for the rise-rate rule
     previous = "NORMAL"
