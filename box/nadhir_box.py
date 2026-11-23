@@ -24,7 +24,7 @@ from pathlib import Path
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "vision" / "src"), str(ROOT / "alarm-listener"), str(ROOT / "dashboard" / "backend")]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "vision" / "src"), str(ROOT / "alarm-listener"), str(ROOT / "dashboard" / "backend")]
 
 import rules                                  # dashboard/backend/rules.py (no extra dependencies)
 
@@ -51,9 +51,13 @@ class ImageSource:
         self.cv2, self.cap, self.files, self.i = cv2, None, [], 0
         path = Path(spec).expanduser()
         if spec.isdigit():
-            self.cap = cv2.VideoCapture(int(spec))
+            from check_devices import open_camera
+            self.cap = open_camera(cv2, int(spec))
             if not self.cap.isOpened():
-                raise ValueError(f"camera {spec} could not be opened")
+                raise ValueError(f"camera {spec} could not be opened (run box/check_devices.py)")
+            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            for _ in range(30):                   # let exposure settle (~1 s) before the first reading
+                self.cap.read()
             self.label = f"camera {spec}"
         elif path.is_dir():
             self.files = sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_TYPES)
@@ -67,6 +71,8 @@ class ImageSource:
 
     def grab(self):
         if self.cap is not None:
+            for _ in range(4):                    # drop frames buffered since the last reading
+                self.cap.grab()
             ok, frame = self.cap.read()
             return frame if ok else None
         frame = self.cv2.imread(str(self.files[self.i % len(self.files)]))
@@ -192,6 +198,25 @@ def send_telegram(text):
         log(f"Telegram message failed ({e.__class__.__name__})")
 
 
+def save_snapshot(frame, vision, debug, path):
+    """Draw what the vision module found: green = read OK, orange = uncertain, red = rejected."""
+    import cv2
+    img = frame.copy()
+    colors = {"OK": (60, 160, 40), "UNCERTAIN": (0, 150, 230), "REJECTED": (40, 40, 210)}
+    items = [(d, b["box"], f"{d['dial_id']}: {d['value'] if d['value'] is not None else 'check needed'} {d['unit']}")
+             for d, b in zip(vision["dials"], debug["dials"])]
+    items += [(l, b["box"], f"{l['lamp_id']}: {l['state'] or 'not seen'}")
+              for l, b in zip(vision["lamps"], debug["lamps"])]
+    for item, box, label in items:
+        if not box:
+            continue
+        x1, y1, x2, y2 = map(int, box)
+        color = colors.get(item["status"], (200, 200, 200))
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, 3)
+        cv2.putText(img, label, (x1, max(20, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+    cv2.imwrite(str(path), img)
+
+
 # ── main loop ────────────────────────────────────────────────────────────
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -201,6 +226,8 @@ def main():
     p.add_argument("--interval", type=float, default=5, help="seconds between readings")
     p.add_argument("--once", action="store_true", help="send one reading and stop")
     p.add_argument("--dry-run", action="store_true", help="print the JSON instead of sending it")
+    p.add_argument("--snapshot", type=Path, default=None,
+                   help="save each image with the detected dials/lamps drawn on it (to aim the camera)")
     p.add_argument("--no-audio", action="store_true", help="do not use the microphone")
     p.add_argument("--audio-reference", type=Path, default=ROOT / "alarm-listener" / "alarm_reference.wav")
     p.add_argument("--audio-device", type=int, default=None)
@@ -249,7 +276,9 @@ def main():
         if frame is None:
             log("No image from the source; nothing sent (the dashboard will go SYSTEM_OFFLINE)")
         else:
-            vision = nr.read_image(frame)
+            vision, debug = nr.read_image_debug(frame)
+            if args.snapshot:
+                save_snapshot(frame, vision, debug, args.snapshot)
             dials, lamps = to_dashboard(vision, lamp_colors)
             siren_state = siren.state() if siren else {"detected": False, "confidence": 0.0}
             ts = now_iso()
