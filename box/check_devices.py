@@ -3,6 +3,7 @@
     python check_devices.py              # list cameras + microphones, save one snapshot per camera
     python check_devices.py --listen 3   # also show the microphone level for 3 s (default mic)
     python check_devices.py --listen 3 --audio-device 5
+    python check_devices.py --picam      # Raspberry Pi camera module (saves camera_picam.jpg)
 
 Snapshots are saved next to this script as camera_<index>.jpg. Open them to check
 the gauges and lamps are in view, sharp and well lit. Then run the box with
@@ -63,6 +64,27 @@ def check_cameras(max_index):
         print("  none found (check the cable, privacy settings, or close apps using the camera)")
 
 
+def check_picam():
+    import cv2
+    print("Raspberry Pi camera")
+    try:
+        from picamera2 import Picamera2
+        cam = Picamera2()
+        cam.configure(cam.create_still_configuration(main={"size": (1640, 1232), "format": "RGB888"}))
+        cam.start()
+        time.sleep(2)
+        frame = cam.capture_array("main")
+        cam.close()
+    except Exception as e:
+        print(f"  not available: {e}  (cable, 'rpicam-hello --list-cameras', python3-picamera2 installed?)")
+        return
+    path = HERE / "camera_picam.jpg"
+    cv2.imwrite(str(path), frame)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    print(f"  {frame.shape[1]}x{frame.shape[0]}  brightness {gray.mean():.0f}  "
+          f"sharpness {cv2.Laplacian(gray, cv2.CV_64F).var():.0f}  -> {path.name}")
+
+
 def check_microphones(listen, device):
     import numpy as np
     import sounddevice as sd
@@ -95,6 +117,9 @@ if __name__ == "__main__":
     p.add_argument("--cameras", type=int, default=5, help="camera indexes to try (default 0-4)")
     p.add_argument("--listen", type=float, default=0, help="seconds to show the microphone level")
     p.add_argument("--audio-device", type=int, default=None)
+    p.add_argument("--picam", action="store_true", help="also test the Raspberry Pi camera module")
     a = p.parse_args()
     check_cameras(a.cameras)
+    if a.picam:
+        check_picam()
     check_microphones(a.listen, a.audio_device)

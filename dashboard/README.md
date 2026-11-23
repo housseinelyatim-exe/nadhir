@@ -67,3 +67,7 @@ Run the same command again to change a password.
 - `backend/simulator.py`: generates fake readings and scenarios for demos.
 - `backend/schema.sql`: database tables.
 - `frontend/src/pages/`: the dashboard screens; `frontend/src/styles.css`: layout and look.
+
+## Serve the built dashboard from the API
+
+`npm run build` (in `frontend/`) creates `frontend/dist/`. When that folder exists, `api.py` also serves the dashboard on its own port (http://localhost:8080), so Vite is not needed. The Raspberry Pi setup uses this.
