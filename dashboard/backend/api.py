@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask, g, jsonify, request
 
+import auth
+
 DB_FILE = os.getenv("NADHIR_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "nadhir.db"))
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
 PORT = int(os.getenv("API_PORT", "8080"))
@@ -67,6 +69,9 @@ def get_db():
         conn.execute("PRAGMA foreign_keys = ON")
         g.db = conn
     return g.db
+
+
+auth.init_app(app, get_db)                             # login required on every /api route
 
 
 @app.teardown_appcontext
@@ -443,5 +448,16 @@ def get_config():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["create-user"] and len(sys.argv) == 3:
+        import getpass
+        password = os.getenv("NADHIR_PASSWORD") or getpass.getpass(f"Password for {sys.argv[2]}: ")
+        db = sqlite3.connect(DB_FILE)
+        try:
+            auth.set_user(db, sys.argv[2], password)
+        except ValueError as e:
+            sys.exit(f"Not saved: {e}")
+        finally:
+            db.close()
+        sys.exit(f"User '{sys.argv[2]}' saved (password stored as a salted scrypt hash).")
     print(f"Nadhir API · http://localhost:{PORT} · db: {DB_FILE}", flush=True)
     app.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False)

@@ -17,3 +17,7 @@ __pycache__/
 node_modules/
 dist/
 *.db
+
+# Dashboard login secrets (generated on first start)
+.secret_key
+.device_token

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Sidebar, { pages } from './Sidebar';
-import { useAPI } from './api';
+import { getJSON, postJSON, useAPI } from './api';
+import Login from './Login';
 import { Badge, Icon, stamp } from './ui';
 import Overview from './pages/Overview';
 import Instrument from './pages/Instrument';
@@ -8,6 +9,19 @@ import { AlertDetail, AlertLog } from './pages/Alerts';
 import { Settings, MorningReview } from './pages/Summaries';
 
 export default function App() {
+  const [user, setUser] = useState(undefined);          // undefined = checking, null = logged out
+  useEffect(() => {
+    getJSON('/me').then(d => setUser(d.user)).catch(() => setUser(null));
+    const out = () => setUser(null);
+    window.addEventListener('nadhir:logged-out', out);
+    return () => window.removeEventListener('nadhir:logged-out', out);
+  }, []);
+  if (user === undefined) return <main className="login-screen"><p className="message" role="status">Loading…</p></main>;
+  if (!user) return <Login onLogin={setUser}/>;
+  return <Dashboard user={user} onLogout={() => postJSON('/logout').finally(() => setUser(null))}/>;
+}
+
+function Dashboard({ user, onLogout }) {
   const [hash, setHash] = useState(window.location.hash);
   const [route, query] = hash.replace(/^#\/?/, '').split('?');
   const [page, name] = pages.find(([id]) => id === route) || pages[0];
@@ -32,7 +46,7 @@ export default function App() {
 
   const system = state.data?.system_state;
   return <div className="shell">
-    <Sidebar page={page}/>
+    <Sidebar page={page} user={user} onLogout={onLogout}/>
     <main className={'workspace page-' + page}>
       <header className="mast">
         <div><h1 ref={heading} tabIndex="-1">{name}</h1>

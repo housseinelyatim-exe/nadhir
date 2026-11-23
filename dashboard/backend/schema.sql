@@ -121,3 +121,9 @@ CREATE INDEX IF NOT EXISTS idx_responses_alert ON alert_responses (alert_id);
 --   FROM alerts a JOIN alert_responses r USING (alert_id) GROUP BY a.alert_id;
 -- Nightly false alarms:
 --   SELECT COUNT(*) FROM alert_responses WHERE reply = 'FALSE ALARM' AND replied_at >= :since;
+-- ── Dashboard users (login) ─────────────────────────────────────────────
+-- Only a salted scrypt hash of each password is stored, never the password.
+CREATE TABLE IF NOT EXISTS users (
+    username      TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL
+);
