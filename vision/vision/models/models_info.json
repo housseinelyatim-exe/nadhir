@@ -1,0 +1,25 @@
+{
+  "G": {
+    "classes": [
+      "gauge"
+    ],
+    "imgsz": 640
+  },
+  "K": {
+    "classes": [
+      "center",
+      "tip",
+      "min",
+      "max"
+    ],
+    "imgsz": 640,
+    "note": "tip/min/max/center = centre of each box; input = dial cropped by G (margin ~8 %)"
+  },
+  "B": {
+    "classes": [
+      "lamp_off",
+      "lamp_on"
+    ],
+    "imgsz": 640
+  }
+}
