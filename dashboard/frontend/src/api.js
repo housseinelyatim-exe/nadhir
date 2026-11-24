@@ -41,7 +41,14 @@ export async function postJSON(path, body) {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body || {}),
   });
-  const data = await response.json().catch(() => ({}));
+  const isJSON = (response.headers.get('content-type') || '').includes('application/json');
+  const data = isJSON ? await response.json().catch(() => ({})) : {};
+  if (!response.ok && !isJSON) {
+    // Not an answer from the NADHIR API: the /api proxy is missing or another program has the port.
+    throw new Error(`The NADHIR API did not answer (HTTP ${response.status}). Open http://127.0.0.1:8080/api/health: `
+      + 'it must show {"app":"nadhir"}. If not, start dashboard/backend/api.py (latest code) or free port 8080, '
+      + 'then restart "npm run dev" from dashboard/frontend.');
+  }
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
   return data;
 }
