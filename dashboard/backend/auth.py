@@ -21,7 +21,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 HERE = Path(__file__).resolve().parent
 SESSION_HOURS = 12
 MAX_FAILURES, BLOCK_SECONDS = 5, 300
-PUBLIC = {"/api/login", "/api/logout", "/api/me"}   # plus the built dashboard files (endpoint "frontend")
+PUBLIC = {"/api/login", "/api/logout", "/api/me", "/api/health"}   # plus the built dashboard files (endpoint "frontend")
 # Spent on unknown usernames too, so response time doesn't reveal which usernames exist.
 DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
@@ -90,6 +90,11 @@ def init_app(app, get_db):
     def logout():
         session.clear()
         return jsonify(ok=True)
+
+    @app.get("/api/health")
+    def health():
+        """Lets you (and the login page) check that this is the NADHIR API, with login support."""
+        return jsonify(app="nadhir", login=True)
 
     @app.get("/api/me")
     def me():
