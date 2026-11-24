@@ -83,6 +83,7 @@ py -3.12 -m venv .venv
 
 - `create-user` asks for a password (at least 8 characters; nothing is shown while you type). Run it again to change the password or add users.
 - Keep this terminal open. It should print `Nadhir API · http://localhost:8080`.
+- Check it in the browser: **http://127.0.0.1:8080/api/health** must show `{"app":"nadhir","login":true}`. If you get a 404 or another page, another program is using port 8080 (see *Troubleshooting*).
 - If Windows Firewall asks, allow **Private networks** only.
 
 ## 5. Dashboard web page (terminal 2)
@@ -277,6 +278,7 @@ Limits to keep in mind: the lamp model was trained on small LEDs and may miss la
 | Dial never gets a green box | Move closer, face it straight on, more light, less glare; check `box\snapshot.jpg` |
 | Microphone silent | *Settings → Privacy → Microphone* → allow desktop apps; find a working one with `box\check_devices.py --listen 5 --audio-device N` |
 | Siren false alarms | Re-record the reference with the real alarm; raise `--siren-threshold` (box) / `--threshold` (listener) |
+| Login says **Request failed (404)** or *The NADHIR API did not answer* | The login request didn't reach `api.py`. Check these in order: **1.** http://127.0.0.1:8080/api/health shows `{"app":"nadhir",...}`. If not, another program owns port 8080: run `netstat -ano \| findstr :8080`, then stop it with `taskkill /PID <pid> /F`, or run the API on another port (`$env:API_PORT = "8081"` in terminal 1 and `$env:API_TARGET = "http://127.0.0.1:8081"` in terminal 2). **2.** http://localhost:5173/api/health shows the same. If not, Vite was not started from `dashboard\frontend`, or it is an old Vite: press Ctrl+C and run `npm.cmd run dev` again in that folder. **3.** After `git pull`, restart both terminals: an `api.py` started before the pull has no login |
 | Locked out after wrong passwords | Wait 5 minutes or restart the API |
 | Forgot the password | `dashboard\backend\.venv\Scripts\python dashboard\backend\api.py create-user admin` sets a new one |
 
