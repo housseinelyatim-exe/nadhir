@@ -1,0 +1,78 @@
+# Deploying NADHIR: server + Raspberry Pi
+
+```
+ Raspberry Pi (on site)                       Server (AWS EC2, always on)
+ camera + mic ─► box ─► LEDs/buzzer  ──HTTPS──►  Caddy ─► api.py ─► SQLite (nightly backup)
+                                                              └──► Telegram alerts ─► phones
+                                         browsers ──HTTPS──► dashboard
+```
+
+The Pi only reads the instruments. The server keeps the dashboard, the database and the alerts. If the Pi dies, the server still runs and sends a **SYSTEM OFFLINE** alert after 2 minutes.
+
+## 1. Launch the server (AWS console)
+
+1. **Billing first:** *Billing → Budgets → Create budget*, with a monthly cost budget of $5 and an email alert. You'll know if anything starts costing money.
+2. **EC2 → Launch instance:**
+   - Name `nadhir`. Image **Ubuntu Server 24.04 LTS**.
+   - Instance type **t4g.micro** (ARM) or **t3.micro**. Either is enough, because the heavy vision work runs on the Pi.
+   - Key pair: create one and download the `.pem` file. You need it to connect.
+   - Network: allow **SSH** from **My IP** only, plus **HTTPS** and **HTTP** from anywhere (HTTP is only used to get the certificate).
+   - Storage: 20 GB gp3.
+   - Region: **eu-west-3 (Paris)** or **eu-south-1 (Milan)** is closest to Tunisia.
+3. **Elastic IP:** *EC2 → Elastic IPs → Allocate → Associate* with the instance, so the address never changes.
+
+Rough cost: about $7–10 per month (instance + disk + public IP), so the $100 credit lasts many months. Check the remaining credit under *Billing → Credits*.
+
+## 2. A free domain name (needed for HTTPS)
+
+At [duckdns.org](https://www.duckdns.org) sign in, create a subdomain (e.g. `nadhir-demo`) and set its IP to the Elastic IP. You now have `nadhir-demo.duckdns.org`.
+
+## 3. Install on the server
+
+```bash
+ssh -i nadhir.pem ubuntu@<elastic-ip>
+git clone https://github.com/housseinelyatim-exe/nadhir.git     # private repo: GitHub username + personal access token
+cd nadhir
+DOMAIN=nadhir-demo.duckdns.org EMAIL=you@example.com bash deploy/server-setup.sh
+```
+
+It takes about 5 minutes. It installs the API, the built dashboard, Caddy (automatic HTTPS), a service that starts on boot and a nightly backup to `~/nadhir-backups`. Then:
+
+```bash
+cd ~/nadhir/dashboard/backend
+.venv/bin/python api.py create-user admin
+.venv/bin/python api.py telegram-setup && sudo systemctl restart nadhir-api
+# then in the dashboard: Settings → Escalation contacts → add people, Link Telegram
+.venv/bin/python api.py test-alert   # check that contact 1 gets it
+cat .device_token          # needed by the Pi in step 4 — keep it private
+```
+
+Open `https://nadhir-demo.duckdns.org` and sign in.
+
+## 4. Point the Pi at the server
+
+On the Pi (in `~/nadhir`):
+
+```bash
+API_URL=https://nadhir-demo.duckdns.org NADHIR_DEVICE_TOKEN=<token from step 3> bash box/pi/install.sh
+```
+
+Add `SOURCE=picam`, `GPIO=0` and so on as before. This installs only the sensor box, writes `box/pi/box.env`, and turns off the Pi's own dashboard. Check it with `journalctl -u nadhir-box -f`: readings should be stored, and the dashboard shows them.
+
+**Test the failure case:** unplug the Pi. Within about 2 minutes contact 1 gets a SYSTEM OFFLINE message on Telegram. Plug it back in, and "back online" follows.
+
+## Everyday
+
+| What | Command (on the server) |
+|---|---|
+| Update after `git pull` | `DOMAIN=… bash deploy/server-setup.sh` |
+| API / alert log | `journalctl -u nadhir-api -f` |
+| Backups | `ls ~/nadhir-backups` (one file per night, 14 kept) |
+| Restore a backup | `sudo systemctl stop nadhir-api && cp ~/nadhir-backups/nadhir-2026-11-25.db ~/nadhir/dashboard/backend/nadhir.db && sudo systemctl start nadhir-api` |
+
+Backups stay on the same server, so they protect against a corrupted database but not against losing the server. Download one now and then with `scp -i nadhir.pem ubuntu@<ip>:nadhir-backups/*.db .`.
+
+## Limits
+
+- If the site's internet goes down, the Pi can't send readings. The server then raises SYSTEM OFFLINE, which is correct, but **readings taken during the outage are lost**. The Pi doesn't buffer them yet.
+- The API uses Flask's built-in server behind Caddy. That is fine for a few users and one box. A larger deployment would use a production WSGI server, which needs a change to how the Telegram thread starts.

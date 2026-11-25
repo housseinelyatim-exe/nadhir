@@ -25,17 +25,19 @@ CREATE TABLE IF NOT EXISTS contacts (
     role             TEXT NOT NULL CHECK (role IN
                      ('electrician','guard','maintenance_manager','plant_manager')),
     phone            TEXT NOT NULL,
-    escalation_order INTEGER                       -- 1 = first called, NULL = not in chain
+    escalation_order INTEGER,                      -- 1 = first called, NULL = not in chain
+    telegram_chat_id TEXT                          -- Telegram alerts (until SMS); NULL = not linked
 );
 
--- Key/value: escalation_delay_s (300), offline_timeout_s (30), ...
+-- Key/value: escalation_delay_s (300), offline_timeout_s (30), offline_alert_s (120), ...
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 INSERT OR IGNORE INTO settings (key, value) VALUES
     ('escalation_delay_s', '300'),
-    ('offline_timeout_s',  '30');
+    ('offline_timeout_s',  '30'),
+    ('offline_alert_s',    '120');   -- silence before a SYSTEM_OFFLINE alert is sent
 
 -- ── Measurements (Overview + instrument detail) ─────────────────────────
 
@@ -112,6 +114,35 @@ CREATE TABLE IF NOT EXISTS alert_responses (
     replied_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_responses_alert ON alert_responses (alert_id);
+
+-- Telegram notifier (notifier.py): escalation progress, one row per notified alert.
+CREATE TABLE IF NOT EXISTS alert_escalations (
+    alert_id  TEXT PRIMARY KEY REFERENCES alerts(alert_id) ON DELETE CASCADE,
+    next_step INTEGER NOT NULL DEFAULT 0,          -- index in the escalation chain
+    next_at   TEXT NOT NULL,                       -- when that contact is notified
+    done      INTEGER NOT NULL DEFAULT 0           -- 1 = answered, chain finished or resolved
+);
+CREATE INDEX IF NOT EXISTS idx_escalations_due ON alert_escalations (done, next_at);
+
+-- One-time links made on the Settings page; /start <code> links the chat to the contact.
+CREATE TABLE IF NOT EXISTS telegram_link_codes (
+    code       TEXT PRIMARY KEY,
+    contact_id INTEGER NOT NULL REFERENCES contacts(contact_id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL
+);
+
+-- One row per Telegram alert message; its id goes in the reply buttons.
+CREATE TABLE IF NOT EXISTS telegram_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id   TEXT NOT NULL REFERENCES alerts(alert_id) ON DELETE CASCADE,
+    contact_id INTEGER NOT NULL REFERENCES contacts(contact_id) ON DELETE CASCADE,
+    chat_id    TEXT NOT NULL,
+    message_id INTEGER,                            -- NULL until Telegram accepted it
+    sent_at    TEXT NOT NULL,
+    answered   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_alert ON telegram_messages (alert_id);
+CREATE INDEX IF NOT EXISTS idx_telegram_chat  ON telegram_messages (chat_id, answered);
 
 -- ── Handy queries ───────────────────────────────────────────────────────
 -- Last signal received (offline check):  SELECT MAX(received_at) FROM readings;

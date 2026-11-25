@@ -56,7 +56,7 @@ function Dashboard({ user, onLogout }) {
           {page === 'overview' && !state.error && <Badge large value={state.loading ? 'Connecting' : system}/>}
           {page === 'instrument-detail' && <>{state.data?.last_signal_at && <time><Icon name="calendar"/>{stamp(state.data.last_signal_at)}</time>}<a href="#overview">← Back to Overview</a></>}
           {page === 'alert-detail' && <a href="#alert-log">← Back to Alert Log</a>}
-          {page === 'settings' && <span className="read-only">Read only</span>}
+          {page === 'settings' && <span className="read-only">Thresholds read only</span>}
         </div>
       </header>
       {state.error && <p className="notice error" role="alert">API unavailable. Check that the API is running on port 8080. Reconnecting…</p>}

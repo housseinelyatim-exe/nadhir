@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# NADHIR dashboard server (API + database + Telegram alerts) on Ubuntu 22.04/24.04, e.g. AWS EC2.
+# The Raspberry Pi only reads the instruments and posts to this server.
+#
+#   DOMAIN=nadhir-demo.duckdns.org EMAIL=you@example.com bash deploy/server-setup.sh
+#
+# Installs Flask + the built dashboard, Caddy (automatic HTTPS from Let's Encrypt),
+# a service that starts on boot and a nightly database backup. Run it again after a git pull to update.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DOMAIN="${DOMAIN:?set DOMAIN to the domain name of this server, e.g. DOMAIN=nadhir-demo.duckdns.org}"
+EMAIL="${EMAIL:-}"
+USER_NAME="$(id -un)"
+BACKUP_DIR="$HOME/nadhir-backups"
+
+echo "== System packages"
+sudo apt-get update
+sudo apt-get install -y python3-venv sqlite3 git curl debian-keyring debian-archive-keyring apt-transport-https
+
+if ! command -v caddy >/dev/null; then
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+  sudo apt-get update && sudo apt-get install -y caddy
+fi
+
+# 1 GB servers (t3.micro / t4g.micro) need swap to build the dashboard
+if [ "$(free -m | awk '/Mem:/ {print $2}')" -lt 1800 ] && [ ! -f /swapfile ]; then
+  echo "== Adding 2 GB swap"
+  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+fi
+
+if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 18 ]; then
+  echo "== Node.js 20 (build only)"
+  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+  sudo apt-get install -y nodejs
+fi
+
+echo "== Dashboard API (dashboard/backend/.venv)"
+cd "$ROOT/dashboard/backend"
+[ -d .venv ] || python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
+
+echo "== Dashboard web page (built once, served by the API)"
+cd "$ROOT/dashboard/frontend"
+npm install --no-audit --no-fund
+VITE_DATA_SOURCE="Live" npm run build
+
+echo "== Service nadhir-api (starts on boot, only reachable through Caddy)"
+sudo tee /etc/systemd/system/nadhir-api.service >/dev/null <<UNIT
+[Unit]
+Description=NADHIR dashboard API + Telegram alerts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$USER_NAME
+WorkingDirectory=$ROOT/dashboard/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=API_HOST=127.0.0.1
+Environment=NADHIR_HTTPS=1
+Environment=NADHIR_BEHIND_PROXY=1
+ExecStart=$ROOT/dashboard/backend/.venv/bin/python api.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+echo "== HTTPS with Caddy for $DOMAIN"
+sudo tee /etc/caddy/Caddyfile >/dev/null <<CADDY
+{
+	${EMAIL:+email $EMAIL}
+}
+$DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:8080
+	header Strict-Transport-Security "max-age=31536000"
+}
+CADDY
+
+echo "== Nightly database backup (03:00 UTC, 14 days kept in $BACKUP_DIR)"
+mkdir -p "$BACKUP_DIR"
+sudo tee /etc/systemd/system/nadhir-backup.service >/dev/null <<UNIT
+[Unit]
+Description=NADHIR database backup
+
+[Service]
+Type=oneshot
+User=$USER_NAME
+ExecStart=/bin/sh -c 'sqlite3 $ROOT/dashboard/backend/nadhir.db ".backup $BACKUP_DIR/nadhir-\$(date -u +%%F).db" && find $BACKUP_DIR -name "nadhir-*.db" -mtime +14 -delete'
+UNIT
+sudo tee /etc/systemd/system/nadhir-backup.timer >/dev/null <<UNIT
+[Unit]
+Description=NADHIR nightly database backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now nadhir-api.service nadhir-backup.timer
+sudo systemctl restart nadhir-api.service
+sudo systemctl reload-or-restart caddy
+sleep 3                                       # the API creates .device_token on first start
+
+cat <<DONE
+
+Done. Dashboard: https://$DOMAIN   (the HTTPS certificate can take a minute the first time)
+
+Next, in $ROOT/dashboard/backend:
+  1. Login:            .venv/bin/python api.py create-user admin
+  2. Telegram alerts:  .venv/bin/python api.py telegram-setup && sudo systemctl restart nadhir-api
+                       then dashboard → Settings → Escalation contacts, and api.py test-alert (see $ROOT/ALERTS.md)
+  3. Pi:               API_URL=https://$DOMAIN NADHIR_DEVICE_TOKEN=$(cat "$ROOT/dashboard/backend/.device_token" 2>/dev/null || echo '<see .device_token>') bash box/pi/install.sh
+                       (keep that token private: it lets a device write readings)
+Logs: journalctl -u nadhir-api -f      Backups: ls $BACKUP_DIR
+DONE
