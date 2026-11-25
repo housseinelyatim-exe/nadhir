@@ -195,7 +195,27 @@ If the USB mic is not the default device, set it in the service. Re-run the inst
    - with more than one gauge, set each `roi` (`[x1, y1, x2, y2]` pixels in the snapshot) so each dial is always matched to the right gauge.
 5. Run `sudo systemctl restart nadhir-box`.
 
-To demo without real equipment, print gauges with `vision/.venv/bin/python box/make_test_dial.py 62 dial.jpg` and put the printout in front of the camera.
+### Testing without real gauges: the test bench
+
+Open **`https://<your-server>/bench.html`** (or `http://nadhir.local:8080/bench.html`) on a tablet, laptop or old phone and place it in front of the Pi camera, with its speaker near the microphone. No login is needed: the page holds no data.
+
+- It shows the three gauges (oil, winding, pressure: left to right, as in `box/box_config.json`) and plays a two-tone industrial siren.
+- Scenarios: **Normal**, **Slow drift** (→ WATCH), **Over the limit** (→ INTERVENE NOW), **Two signals** (oil at watch level + siren → INTERVENE NOW), **Unreadable gauge** (→ "check needed"). The panel says what the dashboard should show. **Fast ×4** speeds them up.
+- Press **H** (or *Camera view*) so only the instruments are on screen. Use a matte screen at medium brightness, slightly angled, to avoid glare.
+- **Siren:** the bench plays the recorded site alarm (`dashboard/frontend/public/sounds/site-alarm.mp3`). Give the Pi the same sound as its reference once (`.wav` files are not stored in Git):
+
+  ```bash
+  sudo apt-get install -y ffmpeg
+  ffmpeg -i dashboard/frontend/public/sounds/site-alarm.mp3 -ar 44100 -ac 1 alarm-listener/alarm_reference.wav
+  sudo systemctl restart nadhir-box
+  ```
+
+  Tested offline: detected about 2 s after the alarm starts, even through a small speaker with room noise, and held as "Detected" while it sounds. The bench's *Synthetic two-tone* is a different alarm and must stay "Quiet", which makes it a false-alarm test. The listener only recognises the alarm it was given (the same model pitched 3 % differently was missed), so on a real site, record that site's own alarm with `live_alarm.py record`.
+- Exact values for repeatable tests go in the address: `bench.html?oil=92&winding=80&pressure=1.2&camera=1`.
+
+Tested: the vision models read the bench gauges within 0.2 % of the true value. **The screen lamps are for people only:** the lamp model was trained on real indicator lamps and doesn't recognise drawn ones. To test lamps, put a real lamp (LED, 22 mm pilot light) next to the screen.
+
+You can also print gauges: `vision/.venv/bin/python box/make_test_dial.py 62 dial.jpg`. A cheap kitchen dial thermometer in a cup of hot water gives a real, slowly moving needle.
 
 ---
 
@@ -217,10 +237,10 @@ To demo without real equipment, print gauges with `vision/.venv/bin/python box/m
 
 ## 8. Dashboard on another computer instead (recommended for a deployment)
 
-**On a server (recommended):** follow [deploy/README.md](deploy/README.md), then run the installer in sensor-box-only mode:
+**On a server (recommended):** follow [deploy/README.md](deploy/README.md). Each box has its own token, from `api.py new-customer` / `add-box` or the customer's Settings → Boxes. Then run the installer in sensor-box-only mode:
 
 ```bash
-API_URL=https://<your-domain> NADHIR_DEVICE_TOKEN=<server .device_token> bash box/pi/install.sh
+API_URL=https://<your-domain> NADHIR_DEVICE_TOKEN=<this box's token> bash box/pi/install.sh
 ```
 
 **On a laptop on the same network** (testing), use the Pi only as the sensor box:

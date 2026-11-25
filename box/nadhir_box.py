@@ -320,12 +320,15 @@ def main():
         token_file.read_text().strip() if token_file.exists() else "")
     api = Dashboard(args.api, args.dry_run, token)
     thresholds = api.thresholds()
+    thresholds_at = time.monotonic()               # re-read every minute: the customer edits them in the dashboard
     history = {}                                   # dial_id -> recent (time, value), for the rise-rate rule
     previous = "NORMAL"
     log(f"Reading {source.label} every {args.interval:g} s -> {'stdout (dry run)' if args.dry_run else api.url}")
 
     while True:
         started = time.monotonic()
+        if not args.dry_run and started - thresholds_at > 60:
+            thresholds, thresholds_at = api.thresholds(), started
         frame = source.grab()
         if frame is None:
             log("No image from the source; nothing sent (the dashboard will go SYSTEM_OFFLINE)")

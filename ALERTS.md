@@ -13,25 +13,22 @@ The **API** sends the alerts, not the Pi. That is how a silent Pi can still be r
 
 ## What happens
 
-| Event | Telegram |
-|---|---|
-| New **WATCH** alert | Sent to contact **1** of the escalation chain |
-| New **INTERVENE NOW** alert | Sent to contact **1** and to **every guard** at the same time |
-| No answer from the chain after `escalation_delay_s` (default 300 s) | Sent to the **next** contact ("Escalated to you: no answer from Ali after 5 min") |
-| Someone in the chain answers | Escalation stops. The others are told who answered |
-| A guard answers `1` / `2` | Recorded and passed on to the others. Escalation **continues** (a guard can't fix the transformer) |
-| No reading from the box for `offline_alert_s` (default 120 s) | A **SYSTEM OFFLINE** alert, escalated the same way. "Back online" when readings come back |
+This follows the design's alert flowchart (Phase 3): who receives what, and when.
 
-Replies (buttons under each message, or type them as in an SMS reply):
+| Situation | Who gets a message | What they do |
+|---|---|---|
+| **WATCH** (slow drift, limit not reached) | The **electrician** only (order 1). No escalation. At night (22:00–06:00, Tunis time) it arrives **silently**: nobody is woken up | Check the trend and time to limit, plan a daytime visit |
+| **INTERVENE NOW** (limit reached, or 2 signals agree) | The **guard(s)** and the **electrician**, at the same time | See below |
+| Guard | *"Alarm at the substation. Do NOT enter the room. Check from the outside."* | **2** = smoke, smell or noise: clear the area, call Civil Protection (**198**). **1** = nothing visible from outside. The reply is added to the alert and sent to everyone notified |
+| Electrician | The value, trend and time to limit for each dial, the lamps and siren, and a link to the live dials | **1** = acknowledge (stops escalation), then decide: **COMING** (on site, lockout + PPE), **WATCH** (keep watching remotely), **FALSE ALARM** (helps recalibrate) |
+| Not acknowledged within 5 min (`escalation_delay_s`) | An **urgent second message** to the electrician (the design's voice call; Telegram can't call), then the **maintenance manager** (order 2), then the **plant manager** (order 3), 5 min apart | The first to acknowledge takes over |
+| **SYSTEM OFFLINE**: no reading from the box for 2 min (`offline_alert_s`) | Same as INTERVENE NOW. "Back online" when readings resume | Check the box |
 
-| Role | Replies |
-|---|---|
-| Electrician, maintenance manager, plant manager | `COMING` (on my way) · `WATCH` (keep watching) · `FALSE ALARM` |
-| Guard | `1` (problem visible on site) · `2` (all looks normal) |
+Answers work with the buttons under each message, or by typing them (`1`, `2`, `COMING`, …) as with an SMS reply.
 
-Every message sent goes in the alert's **Recipients** and every reply goes in **Responses**. The dashboard timeline, *first response* time and Morning Review (false alarms) therefore use real data.
+Everything is stored. **Recipients** shows who was alerted and when (the second attempt and each escalation show as new rows), and **Responses** shows the acknowledgment, the decision and the guard's answer. The dashboard timeline, *first response* time and Morning Review (false alarms) use this data. Record the outcome the next morning.
 
-Only chats registered as contacts can answer. A button pressed from another chat is refused.
+Only chats linked to a contact can answer. A button pressed from another chat is refused.
 
 ## Setup (once, about 10 minutes)
 
@@ -53,25 +50,21 @@ You can set `TELEGRAM_BOT_TOKEN` in the environment instead. Keep the token priv
 
 **5. Link each contact to Telegram:** press **Link Telegram** next to the contact and send them the link it shows (WhatsApp, email…). They open it on their phone and press **Start**. The bot confirms "✅ Linked" and the dashboard shows **✓ Telegram linked**. A link works once, for 30 minutes. **Relink** moves a contact to a new phone, and **Unlink** stops their alerts.
 
-The same can be done from the server's command line (`api.py add-contact`, `contacts`, `link-telegram`, `remove-contact`), for example to script a setup.
+Contacts belong to one substation: a customer with several sites keeps a separate chain for each. A person who covers two sites (e.g. a plant manager) is added in both and links the same phone twice. A customer's administrator sets this up on the first-login setup screen.
 
 **6. Test it:**
 
 ```bash
-.venv/bin/python api.py test-alert                       # WATCH: contact 1 only
-.venv/bin/python api.py test-alert --level INTERVENE_NOW # contact 1 + guards
+.venv/bin/python api.py customers                                        # find the site id
+.venv/bin/python api.py test-alert --site <site id>                        # WATCH: contact 1 only
+.venv/bin/python api.py test-alert --site <site id> --level INTERVENE_NOW  # contact 1 + guards
 ```
 
 Within about 10 s contact 1 gets the message. Press **On my way**. The message now shows "✓ You replied", and the alert's detail page in the dashboard lists the recipient and the reply. To watch escalation quickly, run `sqlite3 nadhir.db "UPDATE settings SET value='60' WHERE key='escalation_delay_s'"`, create a test alert and don't answer it. Set the value back to `300` afterwards.
 
 ## Settings
 
-| Setting (`settings` table) | Default | Meaning |
-|---|---|---|
-| `escalation_delay_s` | 300 | Wait before notifying the next contact |
-| `offline_alert_s` | 120 | Silence from the box before a SYSTEM OFFLINE alert |
-
-Change one with `sqlite3 nadhir.db "UPDATE settings SET value='180' WHERE key='escalation_delay_s'"`. No restart is needed.
+Per substation, in **Settings → Substation and alert timing** (or on the setup screen): how long before escalating (default 5 min), how long the box may stay silent before a SYSTEM OFFLINE alert (default 2 min), and the time zone used for night-time quiet hours.
 
 ## Where to run the API
 

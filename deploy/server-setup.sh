@@ -62,6 +62,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=API_HOST=127.0.0.1
 Environment=NADHIR_HTTPS=1
 Environment=NADHIR_BEHIND_PROXY=1
+Environment=NADHIR_PUBLIC_URL=https://$DOMAIN
 ExecStart=$ROOT/dashboard/backend/.venv/bin/python api.py
 Restart=always
 RestartSec=3

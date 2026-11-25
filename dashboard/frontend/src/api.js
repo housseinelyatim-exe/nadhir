@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 
+// The substation this browser is looking at. Sent with every request; the API only accepts
+// sites of the signed-in user's customer (vendor staff: any site).
+let currentSite = localStorage.getItem('nadhir.site') || '';
+export function setSite(id) {
+  currentSite = id || '';
+  if (id) localStorage.setItem('nadhir.site', id);
+}
+const siteHeader = () => currentSite ? { 'X-Site': currentSite } : {};
+
 export async function getJSON(path, signal) {
-  const response = await fetch(`/api${path}`, { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const response = await fetch(`/api${path}`, { signal, credentials: 'same-origin', headers: { Accept: 'application/json', ...siteHeader() } });
   if (response.status === 401) { window.dispatchEvent(new Event('nadhir:logged-out')); throw new Error('Login required.'); }
   if (!response.ok) throw new Error(`API request failed (${response.status}). Check that your Flask API is running.`);
   const type = response.headers.get('content-type') || '';
@@ -40,7 +49,7 @@ export const postJSON = (path, body) => sendJSON('POST', path, body);
 export async function sendJSON(method, path, body) {
   const response = await fetch(`/api${path}`, {
     method, credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...siteHeader() },
     body: JSON.stringify(body || {}),
   });
   const isJSON = (response.headers.get('content-type') || '').includes('application/json');
@@ -51,6 +60,6 @@ export async function sendJSON(method, path, body) {
       + 'it must show {"app":"nadhir"}. If not, start dashboard/backend/api.py (latest code) or free port 8080, '
       + 'then restart "npm run dev" from dashboard/frontend.');
   }
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  if (!response.ok) throw new Error(data.error || (data.errors || []).join(' ') || `Request failed (${response.status}).`);
   return data;
 }

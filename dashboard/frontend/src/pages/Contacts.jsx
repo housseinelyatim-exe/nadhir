@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getJSON, sendJSON } from '../api';
 import { Panel, title } from '../ui';
 
+const Bare = ({ children }) => <div className="contacts-panel">{children}</div>;   // inside the setup screen
 const EMPTY = { name: '', role: 'electrician', phone: '', escalation_order: '' };
 
 // Escalation contacts: add, edit, delete, and link each one to Telegram with a one-time link.
-export default function Contacts() {
+export default function Contacts({ framed = true }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);       // null | 'new' | contact_id
@@ -38,7 +39,9 @@ export default function Contacts() {
     <p className={error ? 'message error' : 'message'} role="status">{error || 'Loading…'}</p></Panel>;
   const telegram = data.telegram;
   const contacts = data.contacts;
-  return <Panel heading="Escalation contacts" className="contacts-panel">
+  const edit = data.can_edit;
+  const Wrap = framed ? Panel : Bare;
+  return <Wrap heading="Escalation contacts" className="contacts-panel">
     <p className="caption">Order 1 is alerted first. If nobody in the chain answers, the next one is alerted after the escalation delay. Guards are alerted at once for Intervene now, even without an order. Other contacts without an order get no alerts.</p>
     {!telegram.enabled && <p className="notice">Telegram is not set up on the server yet, so alerts can't be sent. On the server run <code>api.py telegram-setup</code>, then restart the API.</p>}
     {error && <p className="login-error" role="alert">{error}</p>}
@@ -53,7 +56,7 @@ export default function Contacts() {
             <small className={c.telegram_linked ? 'linked' : 'unlinked'}>{c.telegram_linked ? '✓ Telegram linked' : 'Telegram not linked: no alerts'}</small>
             {link?.contact_id === c.contact_id && <LinkBox link={link} name={c.name} onClose={() => setLink(null)}/>}
           </div>
-          <div className="contact-actions">
+          {edit && <div className="contact-actions">
             <button type="button" className="btn secondary" onClick={() => { setEditing(c.contact_id); setLink(null); }}>Edit</button>
             {telegram.enabled && <button type="button" className="btn secondary" onClick={() => makeLink(c.contact_id)}>{c.telegram_linked ? 'Relink' : 'Link Telegram'}</button>}
             {c.telegram_linked && <button type="button" className="btn secondary" onClick={() => unlink(c.contact_id)}>Unlink</button>}
@@ -61,16 +64,16 @@ export default function Contacts() {
               ? <><button type="button" className="btn danger" onClick={() => remove(c.contact_id)}>Delete {c.name}?</button>
                   <button type="button" className="btn secondary" onClick={() => setConfirmDelete(null)}>Keep</button></>
               : <button type="button" className="btn secondary" onClick={() => setConfirmDelete(c.contact_id)}>Delete</button>}
-          </div>
+          </div>}
         </>}
     </li>)}</ol>
-    {!contacts.length && <p className="message">No contacts yet. Add the people who must be alerted.</p>}
+    {!contacts.length && <p className="message">No contacts yet. Add the people who must be alerted: at least the on-call electrician (order 1) and the guard.</p>}
 
-    {editing === 'new'
+    {edit && (editing === 'new'
       ? <ContactForm initial={EMPTY} roles={data.roles} onCancel={() => setEditing(null)}
           onSave={body => act(() => sendJSON('POST', '/contacts', body)).then(ok => ok && setEditing(null))}/>
-      : <button type="button" className="btn" onClick={() => setEditing('new')}>+ Add contact</button>}
-  </Panel>;
+      : <button type="button" className="btn" onClick={() => setEditing('new')}>+ Add contact</button>)}
+  </Wrap>;
 }
 
 function LinkBox({ link, name, onClose }) {
