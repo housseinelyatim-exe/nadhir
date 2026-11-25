@@ -40,21 +40,45 @@ It takes about 5 minutes. It installs the API, the built dashboard, Caddy (autom
 
 ```bash
 cd ~/nadhir/dashboard/backend
-.venv/bin/python api.py create-user admin
+.venv/bin/python api.py create-user admin       # you, the vendor: sees every customer
 .venv/bin/python api.py telegram-setup && sudo systemctl restart nadhir-api
-# then in the dashboard: Settings → Escalation contacts → add people, Link Telegram
-.venv/bin/python api.py test-alert   # check that contact 1 gets it
-cat .device_token          # needed by the Pi in step 4 — keep it private
+# then add your customers: see "Adding a customer" below
 ```
 
 Open `https://nadhir-demo.duckdns.org` and sign in.
+
+## Adding a customer
+
+Every customer gets its own login, substations, boxes, thresholds and contacts on the same server, and never sees another customer's data.
+
+```bash
+cd ~/nadhir/dashboard/backend
+.venv/bin/python api.py new-customer "ACME Plastics" --site "Ben Arous substation" --admin ali@acme.tn
+```
+
+It prints the administrator's **temporary password** and the **box token** for their first Raspberry Pi. Both are shown once, so give them to the customer privately. Then:
+
+1. **Prepare the box**: on its Pi, run the installer with that token (step 4 below).
+2. **Customer's first login** at `https://<your-domain>`: a setup screen asks for the substation name, the alarm thresholds of each gauge, the people to alert (with Telegram linking), and shows whether the box is connected. Until it's finished, the dashboard shows a "setup not finished" banner.
+3. **Everything stays editable** afterwards in **Settings**. Admins can also connect more boxes there.
+
+More:
+
+| Need | Command |
+|---|---|
+| See all customers, sites, boxes, setup status | `api.py customers` |
+| Another substation for a customer | `api.py add-site <customer id> "Sfax plant"` (prints its box token) |
+| Another box for a site | `api.py add-box <site id> --name "Box 2"` (or the customer does it in Settings → Boxes) |
+| Another login for a customer | `api.py create-user nour@acme.tn --customer <id> --role viewer` (viewer = can look, can't change) |
+| Change a password | `api.py create-user <username>` |
+| Test the alerts of a site | `api.py test-alert --site <site id>` |
 
 ## 4. Point the Pi at the server
 
 On the Pi (in `~/nadhir`):
 
 ```bash
-API_URL=https://nadhir-demo.duckdns.org NADHIR_DEVICE_TOKEN=<token from step 3> bash box/pi/install.sh
+API_URL=https://nadhir-demo.duckdns.org NADHIR_DEVICE_TOKEN=<that customer's box token> bash box/pi/install.sh
 ```
 
 Add `SOURCE=picam`, `GPIO=0` and so on as before. This installs only the sensor box, writes `box/pi/box.env`, and turns off the Pi's own dashboard. Check it with `journalctl -u nadhir-box -f`: readings should be stored, and the dashboard shows them.

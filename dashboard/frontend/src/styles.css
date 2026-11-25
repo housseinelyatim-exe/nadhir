@@ -284,3 +284,57 @@ summary { cursor: pointer; }
   .account > span, .account button { flex-direction: column; gap: 3px; padding: 6px 2px; text-align: center; }
   .account > span span { max-width: 100%; }
 }
+
+/* Editable settings (Settings page + first-login setup) */
+.settings-column { align-content: start; }
+.settings-grid .settings-column .panel { min-height: 0; }
+.config-form .caption, .contacts-panel > .caption, .setup-card .caption { text-align: left; }
+.config-form { display: grid; gap: .9em; }
+.config-form fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .9em 1.2em; }
+.config-form fieldset:disabled input, .config-form fieldset:disabled select { background: #f2f1ee; }
+.config-form label { display: grid; gap: .35em; font-size: .84em; font-weight: 600; color: var(--muted); align-content: start; }
+.config-form label.wide { grid-column: 1 / -1; }
+.config-form label small { font-weight: 400; }
+.config-form input, .config-form select { font: inherit; font-size: 1.12em; font-weight: 400; color: var(--ink); padding: .4em .6em; border: 1px solid #c4c4c4; border-radius: 7px; background: #fff; min-width: 0; width: 100%; }
+.config-form input:focus-visible, .config-form select:focus-visible { outline: 3px solid #4b8bb7; outline-offset: 2px; }
+.config-form > .btn { justify-self: start; }
+.with-unit { display: flex; align-items: center; gap: .45em; color: var(--muted); font-weight: 400; }
+.with-unit input { max-width: 7em; }
+.threshold-table td, .threshold-table th { padding: .45em .5em .45em 0; text-align: left; }
+.threshold-table td:first-child { font-weight: 600; white-space: nowrap; }
+.threshold-table input { font-size: 1em; }
+.form-saved { color: #2f6b3f; font-size: .86em; font-weight: 600; }
+.boxes .rows li > span:first-child { display: grid; }
+.boxes small { font-size: .8em; }
+.boxes .linked { color: #2f6b3f; } .boxes .unlinked { color: var(--muted); }
+.boxes > .btn { margin-top: .9em; }
+code.command { display: block; font: .84em/1.5 ui-monospace, Consolas, monospace; background: #fff; border: 1px solid #d3d9de; border-radius: 6px; padding: .6em .75em; word-break: break-all; }
+.notice .btn { margin-left: .6em; padding: .25em .7em; }
+
+/* Site picker (customers with several substations, vendor staff) */
+.site-picker { display: grid; gap: 4px; padding: 14px 5.5% 0; margin-top: auto; font-size: clamp(12px, calc(.95 * var(--u)), 15px); color: #c9d6e2; }
+.site-picker select { font: inherit; color: #fff; background: #ffffff14; border: 1px solid #ffffff2e; border-radius: 8px; padding: .5em .6em; max-width: 100%; }
+.site-picker option { color: var(--ink); }
+.site-picker + .account { margin-top: 0; }
+
+/* First-login setup */
+.setup-screen { min-height: 100vh; padding: clamp(20px, 4vw, 48px) clamp(16px, 5vw, 64px) 64px; max-width: 1080px; margin: 0 auto; }
+.setup-head { display: flex; align-items: center; gap: 18px; margin-bottom: 26px; }
+.setup-head .login-brand { margin: 0; width: 64px; flex: none; }
+.setup-head > div:nth-child(2) { flex: 1; }
+.setup-head h1 { font-size: clamp(30px, 4vw, 46px); letter-spacing: -.035em; }
+.setup-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
+.setup-steps li { display: flex; align-items: center; gap: .6em; padding: .6em .8em; border-radius: 8px; background: #e7e8ea; color: var(--muted); font-size: .9em; font-weight: 600; }
+.setup-steps li span { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%; background: #fff; flex: none; }
+.setup-steps li[aria-current="step"] { background: #245682; color: #fff; }
+.setup-steps li[aria-current="step"] span { color: #245682; }
+.setup-steps li.done span { background: #2f6b3f; color: #fff; }
+.setup-card { display: grid; gap: .9em; }
+.setup-card > h2 { margin-bottom: -.3em; }
+.setup-hint { font-size: .86em; }
+.setup-nav { display: flex; gap: .6em; justify-content: flex-end; }
+@media (max-width: 860px) {
+  .setup-steps { grid-template-columns: 1fr 1fr; }
+  .config-form fieldset { grid-template-columns: 1fr; }
+  .site-picker { padding: 10px 4px 0; font-size: 10px; }
+}

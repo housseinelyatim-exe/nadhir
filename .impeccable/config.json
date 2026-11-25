@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "dashboard/frontend/public/bench.html"
+        ],
+        "createdAt": "2026-11-25T21:27:33.587Z",
+        "reason": "Claude: glow imitates a physically lit indicator lamp for the camera on the test bench, not UI decoration"
+      }
+    ]
+  }
+}
