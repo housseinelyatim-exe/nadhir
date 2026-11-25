@@ -8,6 +8,16 @@ export function setSite(id) {
   if (id) localStorage.setItem('nadhir.site', id);
 }
 const siteHeader = () => currentSite ? { 'X-Site': currentSite } : {};
+// For URLs used directly by the browser (an <audio> src can't send headers).
+export const withSite = path => `/api${path}${path.includes('?') ? '&' : '?'}site=${encodeURIComponent(currentSite)}`;
+
+export async function uploadRaw(path, blob) {
+  const response = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', body: blob,
+    headers: { 'Content-Type': blob.type || 'application/octet-stream', Accept: 'application/json', ...siteHeader() } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Upload failed (${response.status}).`);
+  return data;
+}
 
 export async function getJSON(path, signal) {
   const response = await fetch(`/api${path}`, { signal, credentials: 'same-origin', headers: { Accept: 'application/json', ...siteHeader() } });

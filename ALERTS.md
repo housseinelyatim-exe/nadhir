@@ -24,7 +24,9 @@ This follows the design's alert flowchart (Phase 3): who receives what, and when
 | Not acknowledged within 5 min (`escalation_delay_s`) | An **urgent second message** to the electrician (the design's voice call; Telegram can't call), then the **maintenance manager** (order 2), then the **plant manager** (order 3), 5 min apart | The first to acknowledge takes over |
 | **SYSTEM OFFLINE**: no reading from the box for 2 min (`offline_alert_s`) | Same as INTERVENE NOW. "Back online" when readings resume | Check the box |
 
-Answers work with the buttons under each message, or by typing them (`1`, `2`, `COMING`, …) as with an SMS reply.
+Answers work with the buttons under each message, or by typing them as with an SMS reply: `1`, `2`, `COMING` / `J'ARRIVE`, `WATCH` / `SURVEILLER`, `FALSE ALARM` / `FAUSSE ALERTE`.
+
+**Languages.** Each contact has an alert language (French by default, or English), set in their contact form. Messages, buttons, safety instructions and "who answered" notices are sent in that person's language, so a French-speaking guard and an English-speaking manager can share one alert. Replies are stored the same way whatever the language, so the dashboard statistics don't change. The French texts are in `dashboard/backend/messages.py`: have them checked before a customer goes live.
 
 Everything is stored. **Recipients** shows who was alerted and when (the second attempt and each escalation show as new rows), and **Responses** shows the acknowledgment, the decision and the guard's answer. The dashboard timeline, *first response* time and Morning Review (false alarms) use this data. Record the outcome the next morning.
 

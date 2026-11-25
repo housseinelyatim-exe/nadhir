@@ -12,7 +12,10 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS customers (
     customer_id INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    brand_color TEXT,                             -- branding: main colour (#rrggbb), NULL = NADHIR blue
+    logo        BLOB,                             -- branding: PNG/JPEG/WebP logo, NULL = NADHIR logo
+    logo_type   TEXT
 );
 
 -- One substation. Thresholds, contacts, settings, readings and alerts are per site.
@@ -33,7 +36,11 @@ CREATE TABLE IF NOT EXISTS devices (
     name         TEXT NOT NULL,
     token_hash   TEXT NOT NULL UNIQUE,            -- sha256 of the token; the token is shown once
     created_at   TEXT NOT NULL,
-    last_seen_at TEXT
+    last_seen_at TEXT,
+    version      TEXT,                            -- software version the box reported
+    health       TEXT,                            -- last health report (JSON: cpu temp, disk, camera, ...)
+    health_at    TEXT,
+    vendor_alert TEXT                             -- problems the vendor was last told about ("" = none)
 );
 
 -- Per-site settings: escalation_delay_s (300), offline_timeout_s (30), offline_alert_s (120)
@@ -42,6 +49,17 @@ CREATE TABLE IF NOT EXISTS site_settings (
     key     TEXT NOT NULL,
     value   TEXT NOT NULL,
     PRIMARY KEY (site_id, key)
+);
+
+-- Alarm sounds the box listens for (several per site). 44.1 kHz mono 16-bit WAV, 1–30 s.
+CREATE TABLE IF NOT EXISTS alarm_sounds (
+    sound_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_id    TEXT NOT NULL REFERENCES sites(site_id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    audio      BLOB NOT NULL,
+    duration_s REAL NOT NULL,
+    source     TEXT NOT NULL,                     -- 'upload' (dashboard) or 'box' (recorded by the box's microphone)
+    created_at TEXT NOT NULL
 );
 
 -- ── Configuration (Settings screen) ─────────────────────────────────────
@@ -67,7 +85,8 @@ CREATE TABLE IF NOT EXISTS contacts (
                      ('electrician','guard','maintenance_manager','plant_manager')),
     phone            TEXT NOT NULL,
     escalation_order INTEGER,                      -- 1 = first called, NULL = not in chain
-    telegram_chat_id TEXT                          -- Telegram alerts (until SMS); NULL = not linked
+    telegram_chat_id TEXT,                         -- Telegram alerts (until SMS); NULL = not linked
+    language         TEXT NOT NULL DEFAULT 'fr'    -- language of this person's alerts: fr, en
 );
 
 CREATE INDEX IF NOT EXISTS idx_contacts_site ON contacts (site_id, escalation_order);
@@ -89,9 +108,11 @@ CREATE TABLE IF NOT EXISTS readings (
     system_state     TEXT NOT NULL CHECK (system_state IN
                      ('NORMAL','WATCH','INTERVENE_NOW','SYSTEM_OFFLINE')),
     siren_detected   INTEGER NOT NULL CHECK (siren_detected IN (0,1)),
-    siren_confidence REAL
+    siren_confidence REAL,
+    client_ref       TEXT                          -- the box's id for this message: a resend is stored once
 );
 CREATE INDEX IF NOT EXISTS idx_readings_site_ts ON readings (site_id, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_ref ON readings (site_id, client_ref);
 
 -- One row per dial or lamp value inside a reading. Dials fill value/unit/message,
 -- lamps fill state/color; the other side stays NULL. No FK on instrument_id so a
@@ -129,7 +150,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     level               TEXT NOT NULL CHECK (level IN ('WATCH','INTERVENE_NOW','SYSTEM_OFFLINE')),
     created_at          TEXT NOT NULL,
     trigger             TEXT NOT NULL,
-    outcome             TEXT,                     -- filled in the next morning
+    outcome             TEXT,                     -- filled in the next morning: label + note, readable
+    outcome_category    TEXT,                     -- real_fixed, real_followup, false_vision, false_sound, false_test, nothing_found
+    outcome_by          TEXT,                     -- username who recorded it
+    outcome_at          TEXT,
     snapshot_reading_id INTEGER REFERENCES readings(reading_id)  -- values/lamps/siren at alert time
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts (created_at);
@@ -200,5 +224,6 @@ CREATE TABLE IF NOT EXISTS users (
     username      TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
     customer_id   INTEGER REFERENCES customers(customer_id),
-    role          TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin','viewer'))
+    role          TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin','viewer')),
+    language      TEXT NOT NULL DEFAULT 'en'      -- dashboard language: en, fr
 );

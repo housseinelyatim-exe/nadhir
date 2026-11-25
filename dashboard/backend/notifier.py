@@ -27,6 +27,7 @@ All state lives in the database: escalation survives a restart, and an alert wri
 another process (`api.py test-alert`) is picked up by the running API.
 """
 
+import json
 import os
 import sqlite3
 import threading
@@ -38,17 +39,15 @@ from pathlib import Path
 import requests
 
 import tenancy
+from messages import instrument as instrument_name, t, trigger as trigger_text, typed_reply
 
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = HERE / ".telegram_token"
 
-# (button code, value stored in alert_responses, button label)
-GUARD_REPLIES = (("2", "2", "2 · Smoke, smell or noise → clear the area, call 198"),
-                 ("1", "1", "1 · Nothing visible from outside"))
-ACK = ("A", "1", "1 · Acknowledge")
-DECISIONS = (("C", "COMING", "COMING · on site (lockout + PPE)"),
-             ("W", "WATCH", "WATCH · keep watching remotely"),
-             ("F", "FALSE ALARM", "FALSE ALARM · helps recalibrate"))
+# Reply buttons: (button code, value stored in alert_responses, text key in messages.py)
+GUARD_REPLIES = (("2", "2", "b.guard2"), ("1", "1", "b.guard1"))
+ACK = ("A", "1", "b.ack")
+DECISIONS = (("C", "COMING", "b.COMING"), ("W", "WATCH", "b.WATCH"), ("F", "FALSE ALARM", "b.FALSE ALARM"))
 LEVEL_ICON = {"WATCH": "🟠", "INTERVENE_NOW": "🔴", "SYSTEM_OFFLINE": "⚫"}
 POLL_S = 10                        # Telegram long-poll; also how often escalation is checked
 STALE_H = 12                       # alerts older than this are no longer sent
@@ -90,6 +89,17 @@ def options(role, acked=False):
     if role == "guard":
         return GUARD_REPLIES
     return DECISIONS if acked else (ACK,) + DECISIONS
+
+
+def lang_of(row):
+    try:
+        return row["language"] or "fr"
+    except (IndexError, KeyError):
+        return "fr"
+
+
+def role_name(lang, role):
+    return t(lang, f"role.{role}")
 
 
 def queue(db, alert_id):
@@ -142,6 +152,7 @@ class Notifier:
         self.warned_no_contacts = set()    # sites already warned about
         self.connected = False
         self.public_url = os.getenv("NADHIR_PUBLIC_URL", "").rstrip("/")
+        self.fleet_at = 0.0                # last check of the boxes' health (vendor alerts)
 
     # ── main loop ────────────────────────────────────────────────────────
     def run(self):
@@ -163,6 +174,9 @@ class Notifier:
             try:
                 self.check_offline()
                 self.escalate()
+                if time.monotonic() - self.fleet_at > 60:
+                    self.fleet_at = time.monotonic()
+                    self.check_fleet()
             except RuntimeError as e:
                 log(str(e))
             except Exception as e:                       # never let one bad row stop alerting
@@ -241,28 +255,27 @@ class Notifier:
                                       (alert["alert_id"], contact["contact_id"])).fetchone()
         if sent_before and kind != "reminder":
             return                                    # e.g. retried step, or a guard also in the chain
-        level = alert["level"]
-        head = f"{LEVEL_ICON.get(level, '')} NADHIR · {level.replace('_', ' ')} · {alert['site_name']}"
+        level, lang = alert["level"], lang_of(contact)
+        head = t(lang, "head", icon=LEVEL_ICON.get(level, ""), level=t(lang, f"level.{level}"), site=alert["site_name"])
         if kind == "guard":
-            text = (f"{head}\nAlarm at the substation.\nDo NOT enter the room. Check from the outside.\n\n"
-                    "Smoke, smell or noise?\n"
-                    "2 = YES: clear the area and call Civil Protection (198)\n"
-                    "1 = nothing visible from outside")
+            text = head + "\n" + t(lang, "guard")
         else:
             lines = [head]
             if kind == "reminder":
-                lines.insert(0, f"⏰ URGENT, 2nd attempt: no acknowledgment after "
-                                f"{round((now_utc() - parse(alert['created_at'])).total_seconds() / 60)} min.")
+                lines.insert(0, t(lang, "reminder", m=round((now_utc() - parse(alert["created_at"])).total_seconds() / 60)))
             elif step > 0:
-                lines.append(f"Escalated to you: the on-call electrician has not acknowledged.")
-            lines.append(alert["trigger"])
-            lines += self.readings_text(alert)
+                lines.append(t(lang, "escalated"))
+            late = (parse(alert["next_at"]) - parse(alert["created_at"])).total_seconds() if step == 0 else 0
+            if late > 120:                            # waited on the box during a network cut
+                lines.insert(1, t(lang, "delayed", t=alert["created_at"][11:16], m=round(late / 60)))
+            lines.append(trigger_text(lang, alert["trigger"]))
+            lines += self.readings_text(alert, lang)
             if level == "WATCH":
-                lines.append("No emergency: check the trend and time to limit, and plan a daytime visit.")
-            lines.append(f"Alert {alert['alert_id']} · {alert['created_at'][11:16]} UTC")
+                lines.append(t(lang, "watch_note"))
+            lines.append(t(lang, "alert_line", id=alert["alert_id"], t=alert["created_at"][11:16]))
             if self.public_url:
-                lines.append(f"Live dials: {self.public_url}/#alert-detail?id={alert['alert_id']}")
-            lines.append("Reply 1 to acknowledge, then decide:")
+                lines.append(t(lang, "live", url=f"{self.public_url}/#alert-detail?id={alert['alert_id']}"))
+            lines.append(t(lang, "prompt"))
             text = "\n".join(lines)
         hour = site_hour(alert["timezone"])
         silent = level == "WATCH" and (hour >= NIGHT[0] or hour < NIGHT[1])
@@ -270,7 +283,7 @@ class Notifier:
         cur = self.db.execute("INSERT INTO telegram_messages (alert_id, contact_id, chat_id, sent_at) VALUES (?,?,?,?)",
                               (alert["alert_id"], contact["contact_id"], contact["telegram_chat_id"], iso(now_utc())))
         row_id = cur.lastrowid
-        buttons = [{"text": label, "callback_data": f"r:{row_id}:{code}"} for code, _, label in options(contact["role"])]
+        buttons = [{"text": t(lang, key), "callback_data": f"r:{row_id}:{code}"} for code, _, key in options(contact["role"])]
         try:
             msg = self.bot.send(contact["telegram_chat_id"], text, buttons, silent=silent)
         except RuntimeError:
@@ -285,7 +298,7 @@ class Notifier:
         log(f"{alert['alert_id']}: {kind} sent to {contact['name']} ({contact['role']})"
             + (" silently (night)" if silent else ""))
 
-    def readings_text(self, alert):
+    def readings_text(self, alert, lang="en"):
         """Value, trend and time to limit for each dial, from the reading stored with the alert."""
         reading = alert["snapshot_reading_id"]
         if not reading:
@@ -299,16 +312,16 @@ class Notifier:
         since = iso(parse(snap["ts"]) - timedelta(minutes=TREND_MIN))
         out = []
         for r in rows:
-            name = r["label"] or r["instrument_id"].replace("_", " ")
+            name = instrument_name(lang, r["instrument_id"], r["label"])
             if r["state"] is not None:                # lamp
                 if r["state"] == "on" and r["color"] in ("red", "orange"):
-                    out.append(f"• {name}: ON")
+                    out.append(t(lang, "r.lamp_on", name=name))
                 continue
             if r["value"] is None:
-                out.append(f"• {name}: unreadable (check needed)")
+                out.append(t(lang, "r.unreadable", name=name))
                 continue
             unit, value, limit = r["unit"] or "", r["value"], r["limit_threshold"]
-            line = f"• {name}: {fmt(value)} {unit}".rstrip()
+            line = t(lang, "r.value", name=name, value=fmt(value), unit=unit).rstrip()
             history = self.db.execute("SELECT rd.ts, ir.value FROM instrument_readings ir JOIN readings rd USING (reading_id) "
                                       "WHERE rd.site_id = ? AND ir.instrument_id = ? AND ir.value IS NOT NULL "
                                       "AND rd.ts BETWEEN ? AND ? ORDER BY rd.ts",
@@ -318,23 +331,25 @@ class Notifier:
                 minutes = (parse(history[-1]["ts"]) - parse(history[0]["ts"])).total_seconds() / 60
                 if minutes >= 1:
                     rate = (history[-1]["value"] - history[0]["value"]) / minutes
-                    line += f", {'+' if rate >= 0 else '−'}{fmt(abs(rate))} {unit}/min"
+                    line += t(lang, "r.rate", sign="+" if rate >= 0 else "−", rate=fmt(abs(rate)), unit=unit)
             if limit is not None:
                 if value >= limit:
-                    line += f", ABOVE the {fmt(limit)} {unit} limit"
+                    line += t(lang, "r.above", limit=fmt(limit), unit=unit)
                 elif rate and rate > 0:
-                    line += f", limit {fmt(limit)} {unit} in ~{max(1, round((limit - value) / rate))} min"
+                    line += t(lang, "r.eta", limit=fmt(limit), unit=unit, m=max(1, round((limit - value) / rate)))
                 else:
-                    line += f" (limit {fmt(limit)} {unit})"
+                    line += t(lang, "r.limit", limit=fmt(limit), unit=unit)
             out.append(line)
         if snap["siren_detected"]:
-            out.append("• Siren: detected")
+            out.append(t(lang, "r.siren"))
         return out
 
     def tell_others(self, alert_id, except_chat, text):
-        for row in self.db.execute("SELECT DISTINCT chat_id FROM telegram_messages WHERE alert_id = ? "
-                                   "AND message_id IS NOT NULL AND chat_id != ?", (alert_id, except_chat)).fetchall():
-            self.safe_send(row["chat_id"], text)
+        """text(lang) → message: each person is told in their own language."""
+        for row in self.db.execute("SELECT m.chat_id, MAX(c.language) AS language FROM telegram_messages m "
+                                   "JOIN contacts c USING (contact_id) WHERE m.alert_id = ? AND m.message_id IS NOT NULL "
+                                   "AND m.chat_id != ? GROUP BY m.chat_id", (alert_id, except_chat)).fetchall():
+            self.safe_send(row["chat_id"], text(lang_of(row)))
 
     def safe_send(self, chat_id, text):
         try:
@@ -375,8 +390,41 @@ class Notifier:
         elif site_id in self.offline_alerts:
             alert_id = self.offline_alerts.pop(site_id)
             self.close(alert_id)
-            self.tell_others(alert_id, "", f"✅ NADHIR back online: readings received again (alert {alert_id}).")
+            self.tell_others(alert_id, "", lambda lang: t(lang, "back_online", id=alert_id))
             log(f"{alert_id}: {site_id} readings resumed")
+
+    # ── vendor: boxes of every customer ──────────────────────────────────
+    def setting(self, key, default=None):
+        row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def set_setting(self, key, value):
+        self.db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (key, value))
+
+    def vendor_chats(self):
+        return json.loads(self.setting("vendor_chats", "[]"))
+
+    def check_fleet(self):
+        """Tell the vendor when a box goes silent or reports a problem, and when it recovers."""
+        rows = self.db.execute("SELECT d.*, s.name AS site_name, c.name AS customer FROM devices d "
+                               "JOIN sites s USING (site_id) JOIN customers c USING (customer_id)").fetchall()
+        chats = self.vendor_chats()
+        for d in rows:
+            problems = tenancy.health_problems(d)
+            key = ",".join(code for code, _ in problems)
+            if key == (d["vendor_alert"] or ""):
+                continue
+            where = f"{d['customer']} · {d['site_name']} · {d['name']}"
+            text = (f"🛠 NADHIR box needs attention: {where}\n" + "\n".join(f"• {t}" for _, t in problems)
+                    if problems else f"✅ NADHIR box OK again: {where}")
+            if d["version"]:
+                text += f"\nSoftware {d['version']}"
+            for chat in chats:
+                self.safe_send(chat, text)
+            self.db.execute("UPDATE devices SET vendor_alert = ? WHERE device_id = ?", (key, d["device_id"]))
+            self.db.commit()
+            log(f"fleet: {where}: {key or 'ok'}" + ("" if chats else " (no vendor chat linked: api.py vendor-telegram)"))
 
     # ── incoming replies ─────────────────────────────────────────────────
     def handle(self, update):
@@ -391,75 +439,87 @@ class Notifier:
             self.text_reply(update["message"])
 
     def message_row(self, where, args):
-        return self.db.execute("SELECT m.*, c.name, c.role FROM telegram_messages m JOIN contacts c USING (contact_id) "
-                               f"WHERE {where}", args).fetchone()
+        return self.db.execute("SELECT m.*, c.name, c.role, c.language FROM telegram_messages m "
+                               f"JOIN contacts c USING (contact_id) WHERE {where}", args).fetchone()
 
     def button_reply(self, q):
+        lang = guess_lang(q.get("from"))
         try:
             _, row_id, code = q.get("data", "").split(":")
             row_id = int(row_id)
         except ValueError:
-            return "Unknown button."
+            return t(lang, "unknown")
         msg = self.message_row("m.id = ? AND m.chat_id = ?", (row_id, str(q["message"]["chat"]["id"])))
         if msg is None:
-            return "This alert is not linked to your contact."
+            return t(lang, "not_yours")
+        lang = lang_of(msg)
         choice = next((o for o in options(msg["role"], msg["acked"]) if o[0] == code), None)
         if choice is None:
-            return "Already recorded." if msg["answered"] or msg["acked"] else "Unknown button."
+            return t(lang, "already") if msg["answered"] or msg["acked"] else t(lang, "unknown")
         return self.record(msg, choice, original_text=q["message"].get("text", ""))
 
     def text_reply(self, m):
         chat_id = str(m["chat"]["id"])
         text = m["text"].strip()
-        if text.startswith("/start ") and self.link(chat_id, text.split(None, 1)[1].strip()):
+        if text.startswith("/start ") and self.link(chat_id, text.split(None, 1)[1].strip(), guess_lang(m.get("from"))):
             return
         contacts = self.db.execute("SELECT c.*, s.name AS site_name FROM contacts c JOIN sites s USING (site_id) "
                                    "WHERE c.telegram_chat_id = ?", (chat_id,)).fetchall()
         if not contacts:
-            self.safe_send(chat_id, "This chat is not linked to a NADHIR contact.\n"
-                                    "Ask the administrator for your link: dashboard → Settings → "
-                                    "Escalation contacts → Link Telegram. Open it on this phone and press Start.")
+            self.safe_send(chat_id, t(guess_lang(m.get("from")), "not_linked"))
             return
         msg = self.message_row("m.chat_id = ? AND m.answered = 0 AND m.message_id IS NOT NULL "
                                "ORDER BY m.id DESC LIMIT 1", (chat_id,))
-        if msg:                                       # typed answer, as with an SMS
-            choice = next((o for o in options(msg["role"], msg["acked"]) if o[1] == text.upper()), None)
+        if msg:                                       # typed answer, as with an SMS (digits, English or French words)
+            choice = next((o for o in options(msg["role"], msg["acked"]) if o[1] == typed_reply(text)), None)
             if choice:
                 self.safe_send(chat_id, self.record(msg, choice))
                 return
         contact = contacts[0]
-        answers = " / ".join(o[1] for o in options(msg["role"] if msg else contact["role"], msg["acked"] if msg else False))
-        where = ", ".join(f"{c['site_name']} ({c['role'].replace('_', ' ')})" for c in contacts)
-        self.safe_send(chat_id, f"You are {contact['name']}, alert contact for: {where}. "
-                                "NADHIR alerts arrive in this chat."
-                       + (f"\nTo answer alert {msg['alert_id']}, use its buttons or type {answers}." if msg
-                          else "\nNo alert is waiting for your answer."))
+        lang = lang_of(msg or contact)
+        answers = " / ".join(t(lang, key).split(" · ")[0] for _, _, key in
+                             options(msg["role"] if msg else contact["role"], msg["acked"] if msg else False))
+        where = ", ".join(f"{c['site_name']} ({role_name(lang, c['role'])})" for c in contacts)
+        self.safe_send(chat_id, t(lang, "who_am_i", name=contact["name"], where=where) + "\n"
+                       + (t(lang, "how_answer", id=msg["alert_id"], answers=answers) if msg else t(lang, "nothing_waiting")))
 
-    def link(self, chat_id, code):
-        row = self.db.execute("SELECT l.contact_id, l.expires_at, c.name, c.role, s.name AS site_name "
+    def link(self, chat_id, code, lang="en"):
+        vendor_code = self.setting("vendor_link_code")
+        if vendor_code and code == vendor_code and (self.setting("vendor_link_expires") or "") >= iso(now_utc()):
+            chats = self.vendor_chats()
+            if chat_id not in chats:
+                chats.append(chat_id)
+            self.set_setting("vendor_chats", json.dumps(chats))
+            self.db.execute("DELETE FROM settings WHERE key IN ('vendor_link_code', 'vendor_link_expires')")
+            self.db.commit()
+            log("vendor chat linked")
+            self.safe_send(chat_id, "✅ Linked as NADHIR vendor: you will be told when any customer's box goes "
+                                    "silent or reports a problem (overheating, disk full, camera or microphone).")
+            return True
+        row = self.db.execute("SELECT l.contact_id, l.expires_at, c.name, c.role, c.language, s.name AS site_name "
                               "FROM telegram_link_codes l JOIN contacts c USING (contact_id) "
                               "JOIN sites s ON s.site_id = c.site_id WHERE l.code = ?", (code,)).fetchone()
         if row is None or row["expires_at"] < iso(now_utc()):
-            self.safe_send(chat_id, "This link has expired or was already used. "
-                                    "Ask the administrator for a new one on the dashboard's Settings page.")
+            self.safe_send(chat_id, t(lang, "link_expired"))
             return True
         self.db.execute("UPDATE contacts SET telegram_chat_id = ? WHERE contact_id = ?", (chat_id, row["contact_id"]))
         self.db.execute("DELETE FROM telegram_link_codes WHERE code = ?", (code,))
         self.db.commit()
         log(f"chat linked to {row['name']} ({row['role']})")
-        self.safe_send(chat_id, f"✅ Linked: you are {row['name']} ({row['role'].replace('_', ' ')}) "
-                                f"for {row['site_name']}.\n"
-                                "Alerts will arrive in this chat. Answer them with the buttons under each message.")
+        lang = lang_of(row)
+        self.safe_send(chat_id, t(lang, "linked", name=row["name"], role=role_name(lang, row["role"]), site=row["site_name"]))
         return True
 
     def record(self, msg, choice, original_text=None):
-        code, reply, label = choice
+        code, reply, key = choice
+        lang = lang_of(msg)
         now = iso(now_utc())
-        role, alert_id = msg["role"], msg["alert_id"]
+        role, alert_id, name = msg["role"], msg["alert_id"], msg["name"]
         self.db.execute("INSERT INTO alert_responses (alert_id, role, reply, replied_at) VALUES (?,?,?,?)",
                         (alert_id, role, reply, now))
         same = "alert_id = ? AND contact_id = ?"      # the reminder and the first message count as one
-        if choice is ACK:
+        is_ack = code == ACK[0]
+        if is_ack:
             self.db.execute(f"UPDATE telegram_messages SET acked = 1 WHERE {same}", (alert_id, msg["contact_id"]))
         else:
             self.db.execute(f"UPDATE telegram_messages SET answered = 1, acked = 1 WHERE {same}",
@@ -467,35 +527,38 @@ class Notifier:
         if role != "guard":                           # acknowledged: stop escalating
             self.db.execute("UPDATE alert_escalations SET done = 1 WHERE alert_id = ?", (alert_id,))
         self.db.commit()
-        log(f"{alert_id}: {msg['name']} ({role}) replied {reply}")
+        log(f"{alert_id}: {name} ({role}) replied {reply}")
 
         if original_text is not None:                 # show the answer; after "1", the decision buttons
-            remaining = [{"text": l, "callback_data": f"r:{msg['id']}:{c}"} for c, _, l in DECISIONS] \
-                if choice is ACK else []
+            remaining = [{"text": t(lang, k), "callback_data": f"r:{msg['id']}:{c}"} for c, _, k in DECISIONS] if is_ack else []
             try:
                 self.bot.call("editMessageText", chat_id=msg["chat_id"], message_id=msg["message_id"],
-                              text=f"{original_text}\n\n✓ {label} ({now[11:16]} UTC)"
-                                   + ("\nNow decide:" if remaining else ""),
+                              text=f"{original_text}\n\n" + t(lang, "replied", label=t(lang, key), t=now[11:16])
+                                   + ("\n" + t(lang, "decide") if remaining else ""),
                               reply_markup={"inline_keyboard": [[b] for b in remaining]},
                               disable_web_page_preview=True)
             except RuntimeError as e:
                 log(str(e))
 
-        who = f"{msg['name']} ({role.replace('_', ' ')})"
+        who = lambda lg: f"{name} ({role_name(lg, role)})"
+        decided = lambda lg: t(lg, key).split(" · ")[0]          # e.g. "COMING" / "J'ARRIVE"
         if role == "guard" and reply == "2":
-            news = f"⚠️ Alert {alert_id}: guard {msg['name']} reports SMOKE, SMELL OR NOISE. Area being cleared, Civil Protection (198) called."
-            answer = "Recorded. Clear the area now and call Civil Protection: 198. Do NOT enter the room."
+            news, answer = (lambda lg: t(lg, "news.guard2", id=alert_id, name=name)), t(lang, "ans.guard2")
         elif role == "guard":
-            news = f"Alert {alert_id}: guard {msg['name']} sees nothing from outside (reply 1)."
-            answer = "Recorded: nothing visible from outside. Stay out of the room."
-        elif choice is ACK:
-            news = f"Alert {alert_id}: {who} acknowledged and is deciding."
-            answer = "Acknowledged. Escalation stopped. Now choose COMING, WATCH or FALSE ALARM."
+            news, answer = (lambda lg: t(lg, "news.guard1", id=alert_id, name=name)), t(lang, "ans.guard1")
+        elif is_ack:
+            news, answer = (lambda lg: t(lg, "news.ack", id=alert_id, who=who(lg))), t(lang, "ans.ack")
         else:
-            news = f"Alert {alert_id}: {who} decided {reply}."
-            answer = f"Recorded: {reply}."
+            news = lambda lg: t(lg, "news.decision", id=alert_id, who=who(lg), reply=decided(lg))
+            answer = t(lang, "ans.decision", reply=decided(lang))
         self.tell_others(alert_id, msg["chat_id"], news)
         return answer
+
+
+def guess_lang(user):
+    """Language for someone not linked yet, from their Telegram app's language."""
+    code = ((user or {}).get("language_code") or "")[:2]
+    return "fr" if code == "fr" else "en"
 
 
 def start(db_file):

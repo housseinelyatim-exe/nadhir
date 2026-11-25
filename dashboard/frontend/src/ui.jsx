@@ -1,4 +1,6 @@
 import React from 'react';
+import { getLang, locale, t } from './i18n';
+import { translateTrigger } from './triggers';
 
 export const dials = [
   { id: 'oil_temp', name: 'Oil temperature', max: 120, unit: '°C', icon: 'drop' },
@@ -6,9 +8,16 @@ export const dials = [
   { id: 'pressure', name: 'Pressure', max: 3, unit: 'bar', icon: 'gauge' },
 ];
 export const levels = ['WATCH', 'INTERVENE_NOW', 'SYSTEM_OFFLINE'];
+// What was actually found after an alert (same keys as OUTCOMES in api.py)
+export const OUTCOMES = {
+  real_fixed: 'Real problem, fixed', real_followup: 'Real problem, follow-up needed',
+  false_vision: 'False alarm: camera or reading error', false_sound: 'False alarm: another sound',
+  false_test: 'Test or planned maintenance', nothing_found: 'Nothing found',
+};
 export const words = value => String(value ?? '').replaceAll('_', ' ');
+export const tw = value => t(words(value));                // translated level / status / state
 export const title = value => words(value).replace(/^./, c => c.toUpperCase());
-export const dialName = id => dials.find(d => d.id === id)?.name || title(id);
+export const dialName = id => t(dials.find(d => d.id === id)?.name || title(id));
 export const measurement = (value, unit) => Number.isFinite(value)
   ? value.toFixed(unit === 'bar' ? 2 : 1) : '—';
 export const threshold = (v, unit) => Number.isFinite(v)
@@ -22,12 +31,12 @@ const formats = {
 export function stamp(value, part = 'full') {
   if (value == null || !Number.isFinite(new Date(value).valueOf())) return '—';
   const options = formats[part] || { ...formats.day, ...formats.time };
-  return new Date(value).toLocaleString('en-GB', options);
+  return new Date(value).toLocaleString(locale(), options);
 }
 export function triggerText(text = '') {
-  let message = text;
-  for (const d of dials) message = message.replaceAll(d.id, d.name);
-  return title(message);
+  let message = translateTrigger(text);
+  for (const d of dials) message = message.replaceAll(d.id, t(d.name));
+  return getLang() === 'en' ? title(message) : message.charAt(0).toUpperCase() + message.slice(1);
 }
 const paths = {
   home:'M3 11 12 3l9 8 M5 10v11h5v-7h4v7h5V10',
@@ -51,11 +60,11 @@ export function Icon({ name }) {
   return <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }
 export function Badge({ value, large = false }) {
-  return <span className={`badge tone-${value} ${large ? 'large' : ''}`}>{large && <i/>}{words(value || 'Awaiting signal')}</span>;
+  return <span className={`badge tone-${value} ${large ? 'large' : ''}`}>{large && <i/>}{tw(value || 'Awaiting signal')}</span>;
 }
 export function Content({ resource, children }) {
-  if (resource.loading) return <p className="message" role="status">Loading…</p>;
-  if (resource.error) return <p className="message error" role="alert">Couldn’t load this data. Retrying…</p>;
+  if (resource.loading) return <p className="message" role="status">{t("Loading…")}</p>;
+  if (resource.error) return <p className="message error" role="alert">{t("Couldn’t load this data. Retrying…")}</p>;
   return children;
 }
 export function Panel({ heading, className = '', children }) {
@@ -67,5 +76,5 @@ export function Metric({ name, icon, value, unit, caption }) {
   </Panel>;
 }
 export function AlertLink({ id, children }) {
-  return <a className="text-link" href={`#alert-detail?id=${encodeURIComponent(id)}`}>{children || 'Open →'}</a>;
+  return <a className="text-link" href={`#alert-detail?id=${encodeURIComponent(id)}`}>{children || t('Open →')}</a>;
 }

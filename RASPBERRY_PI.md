@@ -219,6 +219,13 @@ You can also print gauges: `vision/.venv/bin/python box/make_test_dial.py 62 dia
 
 ---
 
+## 6b. What the box does on its own
+
+- **No lost readings.** Every reading and alert is stored on the Pi first (`box/outbox.db`) and sent when the server is reachable, in order and only once. During an internet cut the readings wait (up to about a week); the local LEDs and buzzer keep working, and a late alert arrives marked "delayed by a network cut".
+- **Health report every minute**: software version, CPU temperature, free disk and memory, camera and microphone status, readings waiting. The customer sees it in Settings → Boxes; the vendor gets a Telegram message when a box goes silent for 10 minutes or reports a problem (`api.py vendor-telegram` on the server links your phone).
+- **Alarm sounds from the dashboard.** The box downloads the site's sounds (Settings → Alarm sounds) and listens for all of them. *Record from the box* makes it record 10 s with its own microphone, the most accurate reference.
+- **Over-the-air updates.** When the server has newer box code, the box downloads it, checks it, keeps a backup, installs it and restarts; if the new version fails 3 times it rolls back by itself. Only program files are updated: never `box/box_config.json`, alarm sounds, queued readings or the vision models. New Python packages or models still need the installer. A box updated this way has local changes for Git: before a manual `git pull`, run `git checkout -- box vision/src alarm-listener/live_alarm.py dashboard/backend/rules.py`.
+
 ## 7. Everyday commands
 
 | What | Command |
