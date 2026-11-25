@@ -7,6 +7,7 @@ Admins can change settings; viewers can only look. Vendor staff (no customer) se
 """
 
 import os
+import json
 import re
 import secrets
 import sqlite3
@@ -54,7 +55,8 @@ RECIPIENT_SPEC = {"name": "str", "role": ("enum", ROLES), "notified_at": "iso"}
 RESPONSE_SPEC = {"role": ("enum", tuple(REPLIES)), "reply": "text", "replied_at": "iso"}
 
 # What a box token may call. Everything else needs a signed-in person.
-DEVICE_ENDPOINTS = {"receive_reading", "create_alert", "add_response", "get_config"}
+DEVICE_ENDPOINTS = {"receive_reading", "create_alert", "add_response", "get_config", "device_health",
+                    "list_sounds", "sound_audio", "upload_sound", "box_bundle"}
 # Limits for the settings people can change (seconds)
 SETTING_LIMITS = {"escalation_delay_s": (60, 3600), "offline_alert_s": (60, 3600), "offline_timeout_s": (10, 600)}
 
@@ -99,7 +101,7 @@ def pick_site():
         allowed = [s["site_id"] for s in tenancy.sites_for(get_db(), g.user)]
         wanted = request.headers.get("X-Site") or request.args.get("site")
         g.site = wanted if wanted in allowed else (allowed[0] if allowed else None)
-        if g.site is None and request.endpoint not in ("me", "logout"):
+        if g.site is None and request.endpoint not in ("me", "logout") and not (request.endpoint or "").startswith("vendor_"):
             return fail(403, "your account has no substation yet: ask your NADHIR supplier")
     return None
 
@@ -266,10 +268,86 @@ def me():
     if g.user["customer_id"] is not None:
         row = db.execute("SELECT name FROM customers WHERE customer_id = ?", (g.user["customer_id"],)).fetchone()
         customer = row["name"] if row else None
+    brand = db.execute("SELECT c.name, c.brand_color, c.logo IS NOT NULL AS has_logo FROM sites s "
+                       "JOIN customers c USING (customer_id) WHERE s.site_id = ?", (g.site,)).fetchone() if g.site else None
     return jsonify(user=g.user["username"], role=g.user["role"], vendor=g.user["customer_id"] is None,
-                   customer=customer, can_edit=can_edit(), site=g.site,
+                   customer=customer, can_edit=can_edit(), site=g.site, language=g.user["language"],
+                   brand={"name": brand["name"], "color": brand["brand_color"], "logo": bool(brand["has_logo"])} if brand else None,
                    sites=[{"site_id": s["site_id"], "name": s["name"], "customer": s["customer_name"],
                            "setup_done": bool(s["setup_done"])} for s in sites])
+
+
+@app.put("/api/me/language")
+def set_language():
+    lang = (body() or {}).get("language")
+    if lang not in tenancy.LANGUAGES:
+        return fail(400, f"language must be one of {tenancy.LANGUAGES}")
+    db = get_db()
+    db.execute("UPDATE users SET language = ? WHERE username = ?", (lang, g.user["username"]))
+    db.commit()
+    return jsonify(ok=True)
+
+
+# ── branding (per customer: logo + main colour on their dashboard and reports) ──
+LOGO_TYPES = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
+
+
+def site_customer(db):
+    return db.execute("SELECT customer_id FROM sites WHERE site_id = ?", (g.site,)).fetchone()[0]
+
+
+@app.get("/api/branding/logo")
+def branding_logo():
+    row = get_db().execute("SELECT c.logo, c.logo_type FROM sites s JOIN customers c USING (customer_id) "
+                           "WHERE s.site_id = ?", (g.site,)).fetchone()
+    if row is None or row["logo"] is None:
+        return fail(404, "no logo")
+    resp = app.response_class(row["logo"], mimetype=row["logo_type"])
+    resp.headers["Cache-Control"] = "private, max-age=300"
+    return resp
+
+
+@app.put("/api/branding")
+def set_branding():
+    """{"color": "#rrggbb" or null} for the customer of the current site."""
+    if (denied := editor_only()):
+        return denied
+    color = (body() or {}).get("color")
+    if color is not None and not (isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)):
+        return fail(400, "color must look like #1f5f8b, or null for the NADHIR colour")
+    db = get_db()
+    db.execute("UPDATE customers SET brand_color = ? WHERE customer_id = ?", (color, site_customer(db)))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.post("/api/branding/logo")
+def set_logo():
+    """Raw PNG, JPEG or WebP body, max 300 KB (SVG is refused: it can carry scripts)."""
+    if (denied := editor_only()):
+        return denied
+    data = request.get_data(cache=False)
+    if len(data) > 300 * 1024:
+        return fail(413, "the logo must be 300 KB or smaller")
+    kind = next((t for magic, t in LOGO_TYPES.items() if data.startswith(magic)), None)
+    if kind == "image/webp" and data[8:12] != b"WEBP":
+        kind = None
+    if kind is None:
+        return fail(400, "the logo must be a PNG, JPEG or WebP image")
+    db = get_db()
+    db.execute("UPDATE customers SET logo = ?, logo_type = ? WHERE customer_id = ?", (data, kind, site_customer(db)))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/branding/logo")
+def delete_logo():
+    if (denied := editor_only()):
+        return denied
+    db = get_db()
+    db.execute("UPDATE customers SET logo = NULL, logo_type = NULL WHERE customer_id = ?", (site_customer(db),))
+    db.commit()
+    return jsonify(ok=True)
 
 
 # ── readings ─────────────────────────────────────────────────────────────
@@ -284,10 +362,15 @@ def receive_reading():
         return jsonify(errors=problems), 400
     db = get_db()
     site = g.site                                      # the box's own site, whatever site_id it sent
+    ref = request.headers.get("X-Client-Ref") or None  # set by the box's outbox: a resend is stored once
+    if ref:
+        dup = db.execute("SELECT reading_id FROM readings WHERE site_id = ? AND client_ref = ?", (site, ref)).fetchone()
+        if dup:
+            return jsonify(ok=True, reading_id=dup["reading_id"], site_id=site, duplicate=True), 200
     cur = db.execute(
-        "INSERT INTO readings (site_id, ts, received_at, system_state, siren_detected, siren_confidence) "
-        "VALUES (?,?,?,?,?,?)",
-        (site, r["timestamp"], now_iso(), r["system_state"], int(r["siren"]["detected"]), r["siren"]["confidence"]))
+        "INSERT INTO readings (site_id, ts, received_at, system_state, siren_detected, siren_confidence, client_ref) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (site, r["timestamp"], now_iso(), r["system_state"], int(r["siren"]["detected"]), r["siren"]["confidence"], ref))
     reading_id = cur.lastrowid
     for d in r["dials"]:
         db.execute("INSERT INTO instrument_readings (reading_id, instrument_id, status, confidence, "
@@ -459,19 +542,38 @@ def add_response(alert_id):
     return jsonify(ok=True), 201
 
 
+# What was actually found (flowchart step 6). false_* outcomes feed the false-alarm statistics.
+OUTCOMES = {"real_fixed": "Real problem, fixed", "real_followup": "Real problem, follow-up needed",
+            "false_vision": "False alarm: camera or reading error", "false_sound": "False alarm: another sound",
+            "false_test": "Test or planned maintenance", "nothing_found": "Nothing found"}
+
+
 @app.patch("/api/alerts/<alert_id>")
 def set_outcome(alert_id):
+    """{"category": one of OUTCOMES, "note": "…"}  (or the older {"outcome": "free text"})"""
     if (denied := editor_only()):
         return denied
     x = body()
-    if x is None or not isinstance(x.get("outcome"), str):
-        return fail(400, 'expected {"outcome": "…"}')
+    if x is None:
+        return fail(400, "expected a JSON body")
+    note = x.get("note") or ""
+    if not isinstance(note, str) or len(note) > 500:
+        return fail(400, "note must be text (max 500 characters)")
+    if "category" in x:
+        if x["category"] not in OUTCOMES:
+            return fail(400, f"category must be one of {list(OUTCOMES)}")
+        category, text = x["category"], OUTCOMES[x["category"]] + (f": {note.strip()}" if note.strip() else "")
+    elif isinstance(x.get("outcome"), str):
+        category, text = None, x["outcome"]
+    else:
+        return fail(400, 'expected {"category": "…", "note": "…"}')
     db = get_db()
-    cur = db.execute("UPDATE alerts SET outcome = ? WHERE alert_id = ? AND site_id = ?", (x["outcome"], alert_id, g.site))
+    cur = db.execute("UPDATE alerts SET outcome = ?, outcome_category = ?, outcome_by = ?, outcome_at = ? "
+                     "WHERE alert_id = ? AND site_id = ?", (text, category, g.user["username"], now_iso(), alert_id, g.site))
     db.commit()
     if cur.rowcount == 0:
         return fail(404, f"alert {alert_id} not found")
-    return jsonify(ok=True)
+    return jsonify(ok=True, outcome=text)
 
 
 @app.get("/api/review")
@@ -490,9 +592,78 @@ def morning_review():
     false_alarms = db.execute("SELECT COUNT(*) FROM alert_responses r JOIN alerts a USING (alert_id) "
                               "WHERE a.site_id = ? AND r.reply = 'FALSE ALARM' AND r.replied_at >= ?",
                               (g.site, since)).fetchone()[0]
+    outcomes = {row["c"]: row["n"] for row in db.execute(
+        "SELECT COALESCE(outcome_category, 'other') AS c, COUNT(*) AS n FROM alerts WHERE site_id = ? "
+        "AND created_at >= ? AND outcome IS NOT NULL GROUP BY c", (g.site, since))}
     return jsonify(since=since, alerts_total=sum(by_level.values()), by_level=by_level,
                    avg_first_response_s=round(avg, 1) if avg is not None else None,
-                   false_alarms=false_alarms)
+                   false_alarms=false_alarms, outcomes=outcomes,
+                   outcomes_pending=sum(by_level.values()) - sum(outcomes.values()), outcome_labels=OUTCOMES)
+
+
+# ── monthly report (dashboard page, printed to PDF by the browser) ───────
+@app.get("/api/report")
+def monthly_report():
+    """?month=YYYY-MM (default: current month). Everything for one site and one month."""
+    month = request.args.get("month") or datetime.now(timezone.utc).strftime("%Y-%m")
+    if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", month):
+        return fail(400, "month must look like 2026-11")
+    y, m = map(int, month.split("-"))
+    start = f"{month}-01T00:00:00Z"
+    end = f"{y + (m == 12):04d}-{m % 12 + 1:02d}-01T00:00:00Z"
+    now = now_iso()
+    span_end = min(end, now)
+    db = get_db()
+    site = db.execute("SELECT s.name, s.timezone, c.name AS customer FROM sites s JOIN customers c USING (customer_id) "
+                      "WHERE s.site_id = ?", (g.site,)).fetchone()
+    alerts = [dict(a) for a in db.execute(
+        "SELECT a.alert_id, a.level, a.created_at, a.trigger, a.outcome, a.outcome_category, "
+        "(SELECT MIN(strftime('%s', r.replied_at)) - strftime('%s', a.created_at) FROM alert_responses r "
+        " WHERE r.alert_id = a.alert_id) AS first_response_s, "
+        "(SELECT role FROM alert_responses r WHERE r.alert_id = a.alert_id ORDER BY replied_at LIMIT 1) AS first_responder, "
+        "(SELECT reply FROM alert_responses r WHERE r.alert_id = a.alert_id AND r.reply IN ('COMING','WATCH','FALSE ALARM') "
+        " ORDER BY replied_at LIMIT 1) AS decision "
+        "FROM alerts a WHERE a.site_id = ? AND a.created_at >= ? AND a.created_at < ? ORDER BY a.created_at",
+        (g.site, start, end))]
+    by_level = {lv: sum(1 for a in alerts if a["level"] == lv) for lv in LEVELS}
+    answered = [a["first_response_s"] for a in alerts if a["first_response_s"] is not None]
+    delay = tenancy.int_site_setting(db, g.site, "escalation_delay_s")
+    # Offline time = every silence longer than the offline-alert delay (same rule as the SYSTEM_OFFLINE alert),
+    # including before the first and after the last reading of the period.
+    limit_s = tenancy.int_site_setting(db, g.site, "offline_alert_s")
+    total_s = max(1, int((datetime.fromisoformat(span_end.replace("Z", "+00:00")) -
+                          datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds()))
+    offline_s = db.execute(
+        "WITH t AS (SELECT strftime('%s', ?) AS s UNION ALL SELECT strftime('%s', received_at) FROM readings "
+        "WHERE site_id = ? AND received_at >= ? AND received_at < ? UNION ALL SELECT strftime('%s', ?)), "
+        "g AS (SELECT s - LAG(s) OVER (ORDER BY s) AS gap FROM t) "
+        "SELECT COALESCE(SUM(gap), 0) FROM g WHERE gap > ?", (start, g.site, start, end, span_end, limit_s)).fetchone()[0]
+    dials = {}
+    for r in db.execute("SELECT ir.instrument_id, substr(rd.ts, 1, 10) AS day, MIN(ir.value) AS lo, AVG(ir.value) AS avg, "
+                        "MAX(ir.value) AS hi, COUNT(ir.value) AS n, SUM(ir.status = 'REJECTED') AS unreadable "
+                        "FROM instrument_readings ir JOIN readings rd USING (reading_id) "
+                        "WHERE rd.site_id = ? AND rd.ts >= ? AND rd.ts < ? AND ir.state IS NULL "
+                        "GROUP BY ir.instrument_id, day ORDER BY day", (g.site, start, end)):
+        dials.setdefault(r["instrument_id"], []).append(
+            {"day": r["day"], "min": r["lo"], "avg": r["avg"] and round(r["avg"], 2), "max": r["hi"],
+             "readings": r["n"], "unreadable": r["unreadable"]})
+    instruments = {i["instrument_id"]: dict(i) for i in db.execute(
+        "SELECT * FROM instruments WHERE site_id = ? AND kind = 'dial'", (g.site,))}
+    trends = [{**{k: instruments[i][k] for k in ("instrument_id", "label", "unit", "watch_threshold", "limit_threshold")},
+               "days": days, "max": max((d["max"] for d in days if d["max"] is not None), default=None),
+               "unreadable": sum(d["unreadable"] or 0 for d in days),
+               "readings": sum(d["readings"] for d in days) + sum(d["unreadable"] or 0 for d in days)}
+              for i, days in dials.items() if i in instruments]
+    return jsonify(
+        month=month, start=start, end=end, generated_at=now, site=site["name"], customer=site["customer"],
+        timezone=site["timezone"], alerts=alerts, by_level=by_level,
+        avg_first_response_s=round(sum(answered) / len(answered)) if answered else None,
+        acknowledged_in_time=sum(1 for s_ in answered if s_ <= delay), escalation_delay_s=delay,
+        unanswered=sum(1 for a in alerts if a["first_response_s"] is None),
+        false_alarms=sum(1 for a in alerts if (a["outcome_category"] or "").startswith("false") or a["decision"] == "FALSE ALARM"),
+        outcomes={k: sum(1 for a in alerts if a["outcome_category"] == k) for k in OUTCOMES},
+        outcomes_pending=sum(1 for a in alerts if not a["outcome"]), outcome_labels=OUTCOMES,
+        uptime_pct=round(100 * (1 - offline_s / total_s), 1), offline_s=int(offline_s), offline_alert_s=limit_s, trends=trends)
 
 
 # ── configuration: site, thresholds, settings (Settings screen + first-login setup) ──
@@ -583,11 +754,39 @@ def complete_setup():
 
 
 # ── boxes (one token per Raspberry Pi) ───────────────────────────────────
+def device_out(row):
+    import json
+    d = {k: row[k] for k in ("device_id", "name", "created_at", "last_seen_at", "version", "health_at")}
+    try:
+        d["health"] = json.loads(row["health"]) if row["health"] else None
+    except ValueError:
+        d["health"] = None
+    d["problems"] = [text for _, text in tenancy.health_problems(row)]
+    return d
+
+
 @app.get("/api/devices")
 def list_devices():
-    rows = get_db().execute("SELECT device_id, name, created_at, last_seen_at FROM devices WHERE site_id = ? "
-                            "ORDER BY device_id", (g.site,)).fetchall()
-    return jsonify(devices=[dict(r) for r in rows], api_url=request.host_url.rstrip("/"))
+    rows = get_db().execute("SELECT * FROM devices WHERE site_id = ? ORDER BY device_id", (g.site,)).fetchall()
+    return jsonify(devices=[device_out(r) for r in rows], api_url=request.host_url.rstrip("/"))
+
+
+@app.post("/api/devices/health")
+def device_health():
+    """Health report from a box, every minute (box/health.py)."""
+    import json
+    x = body()
+    if x is None or len(json.dumps(x)) > 4000:
+        return fail(400, "expected a small JSON object")
+    version = x.get("version") if isinstance(x.get("version"), str) else None
+    db = get_db()
+    db.execute("UPDATE devices SET health = ?, health_at = ?, version = ? WHERE device_id = ?",
+               (json.dumps(x), now_iso(), version and version[:40], g.device["device_id"]))
+    db.commit()
+    # Orders for the box: which alarm sounds to use (it downloads them when this changes),
+    # and a pending "record the alarm now" request from the dashboard.
+    return jsonify(ok=True, sounds=sounds_tag(db, g.site), record=record_request(db, g.site),
+                   update=update_order(db, g.site, x))
 
 
 @app.post("/api/devices")
@@ -613,6 +812,291 @@ def delete_device(device_id):
     return jsonify(ok=True) if cur.rowcount else fail(404, f"box {device_id} not found")
 
 
+# ── vendor admin (staff without a customer) ──────────────────────────────
+def vendor_only():
+    return None if g.get("user") is not None and g.user["customer_id"] is None else fail(403, "vendor staff only")
+
+
+@app.get("/api/vendor/overview")
+def vendor_overview():
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    devices = {}
+    for d in db.execute("SELECT * FROM devices ORDER BY device_id"):
+        devices.setdefault(d["site_id"], []).append(device_out(d))
+    last = {r["site_id"]: r["last"] for r in db.execute("SELECT site_id, MAX(received_at) AS last FROM readings GROUP BY site_id")}
+    customers = []
+    for c in db.execute("SELECT * FROM customers ORDER BY name"):
+        sites = [{"site_id": x["site_id"], "name": x["name"], "setup_done": bool(x["setup_done"]),
+                  "auto_update": tenancy.site_setting(db, x["site_id"], "auto_update") != "0",
+                  "last_reading_at": last.get(x["site_id"]), "boxes": devices.get(x["site_id"], []),
+                  "contacts": db.execute("SELECT COUNT(*) FROM contacts WHERE site_id = ?", (x["site_id"],)).fetchone()[0]}
+                 for x in db.execute("SELECT * FROM sites WHERE customer_id = ? ORDER BY name", (c["customer_id"],))]
+        users = [dict(u) for u in db.execute("SELECT username, role FROM users WHERE customer_id = ? ORDER BY username",
+                                             (c["customer_id"],))]
+        customers.append({"customer_id": c["customer_id"], "name": c["name"], "created_at": c["created_at"],
+                          "sites": sites, "users": users})
+    staff = [u[0] for u in db.execute("SELECT username FROM users WHERE customer_id IS NULL ORDER BY username")]
+    return jsonify(customers=customers, staff=staff, api_url=request.host_url.rstrip("/"),
+                   box_version=current_bundle()[0])
+
+
+@app.put("/api/vendor/sites/<site_id>/updates")
+def vendor_site_updates(site_id):
+    """{"auto": true|false}: automatic box updates for this site (off = keep the boxes as they are)."""
+    if (denied := vendor_only()):
+        return denied
+    x = body() or {}
+    if not isinstance(x.get("auto"), bool):
+        return fail(400, 'expected {"auto": true or false}')
+    db = get_db()
+    if not db.execute("SELECT 1 FROM sites WHERE site_id = ?", (site_id,)).fetchone():
+        return fail(404, "site not found")
+    db.execute("INSERT OR REPLACE INTO site_settings (site_id, key, value) VALUES (?, 'auto_update', ?)",
+               (site_id, "1" if x["auto"] else "0"))
+    db.commit()
+    return jsonify(ok=True)
+
+
+def vendor_name(x, key, what, n=80):
+    v = x.get(key) if isinstance(x, dict) else None
+    if not isinstance(v, str) or not v.strip() or len(v) > n:
+        raise ValueError(f"{what} is required (max {n} characters)")
+    return v.strip()
+
+
+@app.post("/api/vendor/customers")
+def vendor_new_customer():
+    if (denied := vendor_only()):
+        return denied
+    x = body() or {}
+    try:
+        name, site, admin = vendor_name(x, "name", "customer name"), vendor_name(x, "site", "first substation"), \
+            vendor_name(x, "admin", "admin username")
+        password = tenancy.temp_password()
+        made = tenancy.onboard(get_db(), name, site, admin, password, auth.set_user)
+    except ValueError as e:
+        return fail(400, str(e))
+    return jsonify(**made, admin=admin, password=password), 201
+
+
+@app.post("/api/vendor/customers/<int:customer_id>/sites")
+def vendor_new_site(customer_id):
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    if not db.execute("SELECT 1 FROM customers WHERE customer_id = ?", (customer_id,)).fetchone():
+        return fail(404, "customer not found")
+    try:
+        name = vendor_name(body() or {}, "name", "substation name")
+    except ValueError as e:
+        return fail(400, str(e))
+    site = tenancy.create_site(db, customer_id, name)
+    token = tenancy.create_device(db, site, "Box 1")
+    db.commit()
+    return jsonify(site_id=site, token=token), 201
+
+
+@app.post("/api/vendor/sites/<site_id>/boxes")
+def vendor_new_box(site_id):
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    if not db.execute("SELECT 1 FROM sites WHERE site_id = ?", (site_id,)).fetchone():
+        return fail(404, "site not found")
+    name = (body() or {}).get("name") or f"Box {db.execute('SELECT COUNT(*) FROM devices WHERE site_id = ?', (site_id,)).fetchone()[0] + 1}"
+    token = tenancy.create_device(db, site_id, str(name)[:60])
+    db.commit()
+    return jsonify(token=token, name=str(name)[:60]), 201
+
+
+@app.post("/api/vendor/customers/<int:customer_id>/users")
+def vendor_new_user(customer_id):
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    x = body() or {}
+    if not db.execute("SELECT 1 FROM customers WHERE customer_id = ?", (customer_id,)).fetchone():
+        return fail(404, "customer not found")
+    try:
+        username = vendor_name(x, "username", "username")
+    except ValueError as e:
+        return fail(400, str(e))
+    if db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+        return fail(409, f"the username {username} is already taken")
+    role = x.get("role") if x.get("role") in ("admin", "viewer") else "viewer"
+    password = tenancy.temp_password()
+    auth.set_user(db, username, password, customer_id=customer_id, role=role)
+    return jsonify(username=username, role=role, password=password), 201
+
+
+@app.post("/api/vendor/users/<username>/password")
+def vendor_reset_password(username):
+    """New temporary password for a customer's user (vendor staff change theirs with api.py create-user)."""
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    row = db.execute("SELECT customer_id FROM users WHERE username = ?", (username,)).fetchone()
+    if row is None or row["customer_id"] is None:
+        return fail(404, "no such customer user")
+    password = tenancy.temp_password()
+    auth.set_user(db, username, password)
+    return jsonify(username=username, password=password)
+
+
+@app.delete("/api/vendor/users/<username>")
+def vendor_delete_user(username):
+    if (denied := vendor_only()):
+        return denied
+    db = get_db()
+    cur = db.execute("DELETE FROM users WHERE username = ? AND customer_id IS NOT NULL", (username,))
+    db.commit()
+    return jsonify(ok=True) if cur.rowcount else fail(404, "no such customer user")
+
+
+# ── over-the-air updates of the box code ─────────────────────────────────
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(REPO_ROOT, "box"))
+import bundle                                          # noqa: E402  (box/bundle.py, shared with the boxes)
+_bundle_cache = {}
+
+
+def current_bundle():
+    """(version, tar.gz, sha256) of the box code on this server, rebuilt when the files change."""
+    v = bundle.version(REPO_ROOT)
+    if v not in _bundle_cache:
+        _bundle_cache.clear()
+        _bundle_cache[v] = bundle.build(REPO_ROOT)
+    return _bundle_cache[v]
+
+
+def update_order(db, site, report):
+    """What the box should install, or None: up to date, updates off for the site, or this version failed there."""
+    if tenancy.site_setting(db, site, "auto_update") == "0":
+        return None
+    version, _, sha = current_bundle()
+    if report.get("version") in (None, version) or report.get("rolled_back_from") == version:
+        return None
+    return {"version": version, "sha256": sha}
+
+
+@app.get("/api/box/bundle")
+def box_bundle():
+    _, raw, _ = current_bundle()
+    return app.response_class(raw, mimetype="application/gzip")
+
+
+# ── alarm sounds (several per site; the box listens for all of them) ─────
+MAX_SOUNDS, MAX_SOUND_BYTES = 10, 3 * 1024 * 1024
+
+
+def sounds_tag(db, site):
+    ids = [str(r[0]) for r in db.execute("SELECT sound_id FROM alarm_sounds WHERE site_id = ? ORDER BY sound_id", (site,))]
+    return ",".join(ids)
+
+
+def record_request(db, site):
+    raw = tenancy.site_setting(db, site, "record_request")
+    try:
+        req = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    if req and req.get("requested_at", "") < (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"):
+        return None                                    # the box never picked it up: forget it
+    return req
+
+
+def check_wav(data):
+    """Duration of a 44.1 kHz mono 16-bit WAV of 1–30 s, else ValueError."""
+    import io
+    import wave
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            if (w.getnchannels(), w.getframerate(), w.getsampwidth()) != (1, 44100, 2):
+                raise ValueError("the sound must be 44.1 kHz mono 16-bit WAV (the dashboard converts it for you)")
+            duration = w.getnframes() / 44100
+    except (wave.Error, EOFError):
+        raise ValueError("not a WAV file") from None
+    if not 1 <= duration <= 30:
+        raise ValueError("the sound must last between 1 and 30 seconds")
+    return round(duration, 1)
+
+
+@app.get("/api/alarm-sounds")
+def list_sounds():
+    db = get_db()
+    rows = db.execute("SELECT sound_id, name, duration_s, source, created_at FROM alarm_sounds WHERE site_id = ? "
+                      "ORDER BY sound_id", (g.site,)).fetchall()
+    return jsonify(sounds=[dict(r) for r in rows], record_request=record_request(db, g.site), can_edit=can_edit())
+
+
+@app.get("/api/alarm-sounds/<int:sound_id>/audio")
+def sound_audio(sound_id):
+    row = get_db().execute("SELECT audio FROM alarm_sounds WHERE sound_id = ? AND site_id = ?", (sound_id, g.site)).fetchone()
+    if row is None:
+        return fail(404, "sound not found")
+    return app.response_class(row["audio"], mimetype="audio/wav")
+
+
+@app.post("/api/alarm-sounds")
+def upload_sound():
+    """Raw WAV body, name in ?name=. From the dashboard (admin) or from the box after a record request."""
+    if g.get("device") is None and (denied := editor_only()):
+        return denied
+    db = get_db()
+    data = request.get_data(cache=False)
+    if len(data) > MAX_SOUND_BYTES:
+        return fail(413, "the sound file is too large (max 3 MB)")
+    name = (request.args.get("name") or "Alarm").strip()[:60] or "Alarm"
+    try:
+        duration = check_wav(data)
+    except ValueError as e:
+        return fail(400, str(e))
+    if db.execute("SELECT COUNT(*) FROM alarm_sounds WHERE site_id = ?", (g.site,)).fetchone()[0] >= MAX_SOUNDS:
+        return fail(409, f"a substation can have at most {MAX_SOUNDS} alarm sounds: delete one first")
+    source = "box" if g.get("device") is not None else "upload"
+    cur = db.execute("INSERT INTO alarm_sounds (site_id, name, audio, duration_s, source, created_at) VALUES (?,?,?,?,?,?)",
+                     (g.site, name, data, duration, source, now_iso()))
+    if source == "box":
+        db.execute("DELETE FROM site_settings WHERE site_id = ? AND key = 'record_request'", (g.site,))
+    db.commit()
+    return jsonify(sound_id=cur.lastrowid, name=name, duration_s=duration), 201
+
+
+@app.delete("/api/alarm-sounds/<int:sound_id>")
+def delete_sound(sound_id):
+    if (denied := editor_only()):
+        return denied
+    db = get_db()
+    cur = db.execute("DELETE FROM alarm_sounds WHERE sound_id = ? AND site_id = ?", (sound_id, g.site))
+    db.commit()
+    return jsonify(ok=True) if cur.rowcount else fail(404, "sound not found")
+
+
+@app.post("/api/alarm-sounds/record")
+def request_recording():
+    """Ask the box to record the alarm with its own microphone (picked up within a minute)."""
+    if (denied := editor_only()):
+        return denied
+    name = ((body() or {}).get("name") or "Alarm recorded by the box").strip()[:60]
+    db = get_db()
+    db.execute("INSERT OR REPLACE INTO site_settings (site_id, key, value) VALUES (?, 'record_request', ?)",
+               (g.site, json.dumps({"name": name, "seconds": 10, "requested_at": now_iso()})))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/alarm-sounds/record")
+def cancel_recording():
+    if (denied := editor_only()):
+        return denied
+    db = get_db()
+    db.execute("DELETE FROM site_settings WHERE site_id = ? AND key = 'record_request'", (g.site,))
+    db.commit()
+    return jsonify(ok=True)
+
+
 # ── escalation contacts (per site) ───────────────────────────────────────
 PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")           # E.164, ready for SMS later
 LINK_MINUTES = 30
@@ -629,6 +1113,8 @@ def contact_problems(x):
     order = x.get("escalation_order")
     if order is not None and (not isinstance(order, int) or isinstance(order, bool) or not 1 <= order <= 99):
         return "escalation_order must be a whole number from 1 to 99, or empty (not in the chain)"
+    if x.get("language", "fr") not in tenancy.LANGUAGES:
+        return f"language must be one of {tenancy.LANGUAGES}"
     return None
 
 
@@ -662,8 +1148,9 @@ def add_contact():
     if (problem := contact_problems(x)):
         return fail(400, problem)
     db = get_db()
-    cur = db.execute("INSERT INTO contacts (site_id, name, role, phone, escalation_order) VALUES (?,?,?,?,?)",
-                     (g.site, x["name"].strip(), x["role"], x["phone"].replace(" ", ""), x.get("escalation_order")))
+    cur = db.execute("INSERT INTO contacts (site_id, name, role, phone, escalation_order, language) VALUES (?,?,?,?,?,?)",
+                     (g.site, x["name"].strip(), x["role"], x["phone"].replace(" ", ""), x.get("escalation_order"),
+                      x.get("language", "fr")))
     db.commit()
     return jsonify(contact_out(site_contact(db, cur.lastrowid))), 201
 
@@ -678,10 +1165,10 @@ def edit_contact(contact_id):
     if (problem := contact_problems(x)):
         return fail(400, problem)
     db = get_db()
-    cur = db.execute("UPDATE contacts SET name = ?, role = ?, phone = ?, escalation_order = ? "
+    cur = db.execute("UPDATE contacts SET name = ?, role = ?, phone = ?, escalation_order = ?, language = ? "
                      "WHERE contact_id = ? AND site_id = ?",
                      (x["name"].strip(), x["role"], x["phone"].replace(" ", ""), x.get("escalation_order"),
-                      contact_id, g.site))
+                      x.get("language", "fr"), contact_id, g.site))
     db.commit()
     if cur.rowcount == 0:
         return fail(404, f"contact {contact_id} not found")
@@ -762,6 +1249,7 @@ def cli(argv):
     a.add_argument("--role", choices=("admin", "viewer"), default="admin")
     sub.add_parser("customers", help="list customers, sites, boxes and setup status")
     sub.add_parser("telegram-setup", help="save the Telegram bot token from @BotFather")
+    sub.add_parser("vendor-telegram", help="link your Telegram to get alerts about every customer's boxes")
     a = sub.add_parser("test-alert", help="create a test alert; the running API sends it on Telegram")
     a.add_argument("--site", default=tenancy.DEMO_SITE)
     a.add_argument("--level", choices=LEVELS, default="WATCH")
@@ -781,13 +1269,12 @@ def cli(argv):
 
     try:
         if args.cmd == "new-customer":
-            if db.execute("SELECT 1 FROM users WHERE username = ?", (args.admin,)).fetchone():
-                sys.exit(f"Not created: the username {args.admin} is already taken")
-            customer = tenancy.create_customer(db, args.name)
-            site = tenancy.create_site(db, customer, args.site)
-            token = tenancy.create_device(db, site, "Box 1")
             password, generated = password_for(args.admin)
-            auth.set_user(db, args.admin, password, customer_id=customer, role="admin")   # commits
+            try:
+                made = tenancy.onboard(db, args.name, args.site, args.admin, password, auth.set_user)
+            except ValueError as e:
+                sys.exit(f"Not created: {e}")
+            customer, site, token = made["customer_id"], made["site_id"], made["token"]
             print(f"Customer {customer} '{args.name}' created, site {site} '{args.site}'.\n"
                   f"  Dashboard login : {args.admin}" + (f" / {password}   (temporary, give it privately)" if generated else "") +
                   f"\n  Box token       : {token}\n"
@@ -836,6 +1323,18 @@ def cli(argv):
             notifier.save_token(token)
             print(f"Saved for @{bot['username']} in {notifier.TOKEN_FILE.name} (keep it private).\n"
                   "Next: restart the API. Customers link their contacts in the dashboard.")
+        elif args.cmd == "vendor-telegram":
+            bot = db.execute("SELECT value FROM settings WHERE key = 'telegram_bot_username'").fetchone()
+            if not bot:
+                sys.exit("Telegram is not set up yet: api.py telegram-setup, then restart the API")
+            code = secrets.token_urlsafe(16)
+            expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            db.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                           [("vendor_link_code", code), ("vendor_link_expires", expires)])
+            db.commit()
+            linked = db.execute("SELECT value FROM settings WHERE key = 'vendor_chats'").fetchone()
+            print(f"Open this on your phone and press Start (valid 30 min):\n  https://t.me/{bot[0]}?start={code}\n"
+                  f"Chats already linked: {len(json.loads(linked[0])) if linked else 0}")
         elif args.cmd == "test-alert":
             import uuid
             if not db.execute("SELECT 1 FROM sites WHERE site_id = ?", (args.site,)).fetchone():

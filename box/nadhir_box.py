@@ -5,7 +5,8 @@ Every few seconds it:
   2. reads the dials and lamps with the vision module (vision/src/nadhir_reader.py),
   3. adds the siren state from the microphone (alarm-listener/live_alarm.py),
   4. decides NORMAL / WATCH / INTERVENE_NOW with the dashboard rules (dashboard/backend/rules.py),
-  5. POSTs the reading to the dashboard API, plus an alert when the state gets worse.
+  5. queues the reading (and an alert when the state gets worse) in box/outbox.db; a background
+     sender delivers them to the dashboard API, so nothing is lost while the internet is down.
 
 Run it instead of the simulator: both write to the same API.
 """
@@ -102,17 +103,46 @@ class ImageSource:
 # ── siren ────────────────────────────────────────────────────────────────
 class SirenMonitor:
     """Listens on the microphone in the background with the alarm-listener fingerprint matcher.
-    The siren counts as detected for `hold` seconds after the last match above the threshold."""
+    It can match several alarm sounds (the site's sounds from the dashboard); the siren counts as
+    detected for `hold` seconds after any of them scores above the threshold. It can also record
+    a new reference with this microphone (the dashboard's "Record from the box")."""
 
-    def __init__(self, reference, device, threshold, hold):
+    def __init__(self, references, device, threshold, hold):
         import numpy as np
         import sounddevice as sd
         import live_alarm
         self.np, self.sd, self.la = np, sd, live_alarm
-        self.reference, self.samples = live_alarm.load_reference(reference)
         self.device, self.threshold, self.hold = device, threshold, hold
         self.last_hit, self.score, self.error = -float("inf"), 0.0, None
+        self.refs, self.samples = [], live_alarm.RATE * 2
+        self.recording = None                     # {"needed": samples, "chunks": [], "done": Event}
+        self.set_references(references)
         threading.Thread(target=self._run, daemon=True).start()
+
+    def set_references(self, paths):
+        refs = []
+        for path in paths:
+            try:
+                peaks, n = self.la.load_reference(str(path))
+                refs.append((Path(path).stem, peaks, n))
+            except Exception as e:
+                log(f"Alarm sound {Path(path).name} ignored: {e}")
+        self.refs = refs                          # swapped at once: the listening thread picks it up
+        self.samples = max([n for *_, n in refs], default=self.la.RATE * 2)
+        log(f"Listening for {len(refs)} alarm sound(s)" if refs else "No alarm sound yet: the siren can't be detected")
+
+    def record(self, seconds):
+        """Record `seconds` from the microphone; returns 44.1 kHz mono 16-bit WAV bytes."""
+        import io
+        import soundfile as sf
+        rec = {"needed": int(seconds * self.la.RATE), "chunks": [], "done": threading.Event()}
+        self.recording = rec
+        if not rec["done"].wait(timeout=seconds + 10):
+            self.recording = None
+            raise RuntimeError(self.error or "the microphone gave no sound")
+        buf = io.BytesIO()
+        sf.write(buf, self.np.concatenate(rec["chunks"])[:rec["needed"]], self.la.RATE, format="WAV", subtype="PCM_16")
+        return buf.getvalue()
 
     def _run(self):
         np, la = self.np, self.la
@@ -122,11 +152,19 @@ class SirenMonitor:
                                      blocksize=la.RATE // 4, device=self.device) as stream:
                 while True:
                     block, _ = stream.read(la.RATE // 4)
+                    rec = self.recording
+                    if rec is not None:
+                        rec["chunks"].append(block[:, 0].copy())
+                        if sum(len(c) for c in rec["chunks"]) >= rec["needed"]:
+                            self.recording = None
+                            rec["done"].set()
+                    refs = self.refs
                     history = np.concatenate((history, block[:, 0]))[-self.samples:]
-                    if len(history) < self.samples:
+                    if not refs or len(history) < min(n for *_, n in refs):
                         continue
                     loud = np.sqrt(np.mean(history ** 2)) >= 0.002
-                    self.score = la.match(self.reference, history) if loud else 0.0
+                    self.score = max((la.match(peaks, history[-n:]) for _, peaks, n in refs
+                                      if len(history) >= n), default=0.0) if loud else 0.0
                     if self.score >= self.threshold:
                         self.last_hit = time.monotonic()
         except Exception as e:                    # microphone unplugged, busy, ...
@@ -134,7 +172,7 @@ class SirenMonitor:
             log(f"Microphone stopped: {e}")
 
     def state(self):
-        if self.error:                            # no audio: say so through a zero confidence
+        if self.error or not self.refs:           # no audio or nothing to match: zero confidence
             return {"detected": False, "confidence": 0.0}
         detected = time.monotonic() - self.last_hit <= self.hold
         margin = abs(self.score - self.threshold) / self.threshold
@@ -280,6 +318,8 @@ def main():
     p.add_argument("--gpio", action="store_true",
                    help='Raspberry Pi: show the state on LEDs and a buzzer (pins in box_config.json "gpio")')
     args = p.parse_args()
+    import updater
+    updater.on_start(log)                          # rolls back a fresh update that keeps failing
 
     config = json.loads(args.config.read_text(encoding="utf-8"))
     os.environ.setdefault("NADHIR_MODELS", str(ROOT / "vision" / "models"))
@@ -297,13 +337,13 @@ def main():
     siren = None
     if args.no_audio:
         log("Audio off: siren reported as not detected")
-    elif not args.audio_reference.exists():
-        log(f"Audio off: no alarm reference at {args.audio_reference} "
-            "(record one with: python alarm-listener/live_alarm.py record)")
     else:
+        # The site's alarm sounds come from the dashboard (Settings → Alarm sounds); until they are
+        # downloaded, or if the site has none, the local alarm-listener/alarm_reference.wav is used.
+        local = [args.audio_reference] if args.audio_reference.exists() else []
         try:
-            siren = SirenMonitor(args.audio_reference, args.audio_device, args.siren_threshold, args.siren_hold)
-            log(f"Listening for the alarm (threshold {args.siren_threshold})")
+            siren = SirenMonitor(local, args.audio_device, args.siren_threshold, args.siren_hold)
+            log(f"Microphone on (match threshold {args.siren_threshold})")
         except Exception as e:
             log(f"Audio off: {e}")
 
@@ -319,6 +359,17 @@ def main():
     token = os.environ.get("NADHIR_DEVICE_TOKEN", "").strip() or (
         token_file.read_text().strip() if token_file.exists() else "")
     api = Dashboard(args.api, args.dry_run, token)
+    outbox = None
+    if not args.dry_run:
+        from outbox import Outbox
+        outbox = Outbox(Path(__file__).with_name("outbox.db"), api.url, api.headers, log,
+                        on_sent=lambda: updater.mark_good(log)).start()
+    health = None
+    if not args.dry_run:
+        from health import Health
+        health = Health(api.url, api.headers, log, outbox, siren, source.label,
+                        fallback_sound=args.audio_reference).start()
+        log(f"Software version {health.version}")
     thresholds = api.thresholds()
     thresholds_at = time.monotonic()               # re-read every minute: the customer edits them in the dashboard
     history = {}                                   # dial_id -> recent (time, value), for the rise-rate rule
@@ -330,6 +381,8 @@ def main():
         if not args.dry_run and started - thresholds_at > 60:
             thresholds, thresholds_at = api.thresholds(), started
         frame = source.grab()
+        if health:
+            health.frame(frame is not None, time.monotonic() - started)
         if frame is None:
             log("No image from the source; nothing sent (the dashboard will go SYSTEM_OFFLINE)")
             if indicator:
@@ -350,23 +403,30 @@ def main():
                     h.append((now, d["value"]))
             reading = {"timestamp": ts, "site_id": vision["site_id"], "dials": dials, "lamps": lamps,
                        "siren": siren_state, "system_state": result.state}
-            sent = api.post("/api/readings", reading)
+            if outbox:
+                outbox.put("/api/readings", reading)
+            else:
+                api.post("/api/readings", reading)                    # dry run: print it
+            online = outbox.online if outbox else True
             summary = ", ".join(f"{d['dial_id']}={d['value']}" if d["value"] is not None
                                 else f"{d['dial_id']}=check needed" for d in dials) or "no dials"
+            waiting = outbox.pending() if outbox else 0
             log(f"{result.state:<13} {summary} | siren {'ON' if siren_state['detected'] else 'quiet'}"
-                + ("" if sent else "  (NOT stored)"))
+                + ("" if online and waiting <= 1 else f"  (offline: {waiting} waiting on the box)"))
 
-            if sent and SEVERITY[result.state] > SEVERITY[previous]:      # state got worse -> alert
+            if SEVERITY[result.state] > SEVERITY[previous]:                # state got worse -> alert
                 alert = {"alert_id": f"B-{ts[:19].replace('-', '').replace(':', '')}-{uuid.uuid4().hex[:8]}",
                          "level": result.state, "created_at": ts, "trigger": result.trigger,
                          "recipients": [],   # the dashboard API notifies the contacts (Telegram)
                          "responses": [], "outcome": None}
-                if api.post("/api/alerts", alert):
-                    log(f"Alert {alert['alert_id']} ({result.state}): {result.trigger}")
-            if sent:
-                previous = result.state
+                if outbox:
+                    outbox.put("/api/alerts", alert)
+                else:
+                    api.post("/api/alerts", alert)
+                log(f"Alert {alert['alert_id']} ({result.state}): {result.trigger}")
+            previous = result.state
             if indicator:                         # local lights follow the state even if the API is down
-                indicator.show(result.state if sent or args.dry_run else
+                indicator.show(result.state if online else
                                ("INTERVENE_NOW" if result.state == "INTERVENE_NOW" else "FAULT"))
         if args.once:
             return

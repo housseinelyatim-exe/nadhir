@@ -16,8 +16,9 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 5
 DEMO_SITE = "site-01"
+LANGUAGES = ("fr", "en")
 SITE_DEFAULTS = {"escalation_delay_s": "300", "offline_timeout_s": "30", "offline_alert_s": "120"}
 TIMEZONES = ("Africa/Tunis", "Africa/Algiers", "Africa/Casablanca", "Africa/Cairo", "Africa/Tripoli",
              "Europe/Paris", "Europe/London", "Asia/Riyadh", "Asia/Dubai", "UTC")
@@ -73,6 +74,23 @@ def create_device(db, site_id, name, token=None):
     return token
 
 
+def onboard(db, customer_name, site_name, admin, password, set_user):
+    """New customer: customer + first site + first box + admin login. Returns the one-time secrets."""
+    if db.execute("SELECT 1 FROM users WHERE username = ?", (admin,)).fetchone():
+        raise ValueError(f"the username {admin} is already taken")
+    if len(password) < 8:
+        raise ValueError("the password must be at least 8 characters")
+    customer = create_customer(db, customer_name)
+    site = create_site(db, customer, site_name)
+    token = create_device(db, site, "Box 1")
+    set_user(db, admin, password, customer_id=customer, role="admin")      # commits
+    return {"customer_id": customer, "site_id": site, "token": token}
+
+
+def temp_password():
+    return secrets.token_urlsafe(9)
+
+
 # ── lookups ──────────────────────────────────────────────────────────────
 def device_for_token(db, token):
     if not token:
@@ -101,11 +119,45 @@ def int_site_setting(db, site_id, key):
         return int(SITE_DEFAULTS[key])
 
 
+# ── box health ───────────────────────────────────────────────────────────
+SILENT_S = 600                 # a box not heard from for 10 min is "silent" (vendor alert)
+
+
+def health_problems(device, now=None):
+    """[(code, text)] for a device row: what the vendor should know about."""
+    import json
+    if not device["last_seen_at"]:
+        return []                                   # never connected: not installed yet
+    now = now or datetime.now(timezone.utc)
+    last = datetime.strptime(device["last_seen_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    silent = (now - last).total_seconds()
+    if silent > SILENT_S:
+        return [("silent", f"silent for {int(silent // 60)} min")]
+    try:
+        h = json.loads(device["health"] or "{}")
+    except ValueError:
+        h = {}
+    out = []
+    if (h.get("cpu_temp_c") or 0) >= 75:
+        out.append(("hot", f"CPU at {h['cpu_temp_c']} °C"))
+    if h.get("throttled"):
+        out.append(("power", "under-voltage or throttling"))
+    if h.get("disk_free_mb") is not None and h["disk_free_mb"] < 500:
+        out.append(("disk", f"only {h['disk_free_mb']} MB of disk left"))
+    if h.get("camera_ok") is False:
+        out.append(("camera", "no image from the camera"))
+    if h.get("mic_ok") is False:
+        out.append(("mic", "microphone not working"))
+    if (h.get("outbox_waiting") or 0) > 100:
+        out.append(("backlog", f"{h['outbox_waiting']} readings waiting to be sent"))
+    return out
+
+
 # ── migration ────────────────────────────────────────────────────────────
 def migrate(db, schema_sql, legacy_token):
     """Create or upgrade the database. Safe to run at every start."""
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    old = version < SCHEMA_VERSION and _has(db, "contacts")         # a single-site database
+    old = version < 1 and _has(db, "contacts")                     # a single-site database (before v1)
     old_settings = {}
     if old:
         if "telegram_chat_id" not in _cols(db, "contacts"):
@@ -122,6 +174,25 @@ def migrate(db, schema_sql, legacy_token):
         old_settings = {k: v for k, v in db.execute("SELECT key, value FROM settings") if k in SITE_DEFAULTS}
         db.commit()
 
+    if _has(db, "readings") and "client_ref" not in _cols(db, "readings"):       # v2: box store-and-forward
+        db.execute("ALTER TABLE readings ADD COLUMN client_ref TEXT")
+        db.commit()
+    # v5: branding + languages (each table checked on its own: very old databases lack some tables)
+    for table, col, decl in (("customers", "brand_color", "TEXT"), ("customers", "logo", "BLOB"),
+                             ("customers", "logo_type", "TEXT"),
+                             ("contacts", "language", "TEXT NOT NULL DEFAULT 'fr'"),
+                             ("users", "language", "TEXT NOT NULL DEFAULT 'en'")):
+        if _has(db, table) and col not in _cols(db, table):
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    db.commit()
+    if _has(db, "devices") and "health" not in _cols(db, "devices"):             # v4: box health
+        for col in ("version", "health", "health_at", "vendor_alert"):
+            db.execute(f"ALTER TABLE devices ADD COLUMN {col} TEXT")
+        db.commit()
+    if _has(db, "alerts") and "outcome_category" not in _cols(db, "alerts"):     # v3: structured outcomes
+        for col in ("outcome_category", "outcome_by", "outcome_at"):
+            db.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
+        db.commit()
     db.executescript(schema_sql)                                       # creates whatever is missing
 
     if not db.execute("SELECT 1 FROM sites WHERE site_id = ?", (DEMO_SITE,)).fetchone():

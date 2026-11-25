@@ -8,7 +8,10 @@ Flask API + SQLite (`backend/`) and a React dashboard (`frontend/`).
 | Instrument Detail | History chart, latest samples and thresholds for one dial |
 | Alert Log / Alert Detail | Alerts by level, snapshot and response timeline |
 | Setup (first login) | A customer's administrator names the substation, sets thresholds and contacts, and connects the box |
-| Settings | Thresholds, alert timing, contacts (with Telegram link) and boxes, editable by admins |
+| Settings | Thresholds, alert timing, branding, contacts (with Telegram link and alert language), boxes (with health), alarm sounds, editable by admins |
+| Alert Detail | Snapshot, response timeline, and the **outcome** (what was actually found, flowchart step 6) |
+| Monthly Report | Alerts, response times, false alarms, box uptime and daily trends for a month; **Download PDF** prints it |
+| Customers (vendor staff only) | Every customer's sites, boxes, health, software version and logins: create customers, add boxes and logins, reset passwords, switch automatic updates |
 | Morning Review | Summary of the last 24 hours |
 
 ## Run
@@ -61,6 +64,10 @@ Run the same command again to change a password.
 - **Many customers on one server.** Each customer has users (admin or viewer) and sites (substations). Each site has its own boxes, thresholds, contacts, settings, readings and alerts, and a customer only ever sees its own sites. Vendor staff (users without a customer) see every site and pick one in the sidebar. See `../deploy/README.md` → *Adding a customer*.
 - Each box has its **own token** (`X-Device-Token` header). The server stores only its hash, the token decides which site the readings belong to, and it can only send readings and alerts (it can't read the dashboard). The first start also writes `backend/.device_token`: that shared token is the **Demo** site's box, used by the simulator and for local testing.
 - For a deployment, serve the dashboard over **HTTPS** so passwords and cookies are encrypted in transit, and set `NADHIR_HTTPS=1` so the cookie is only sent over HTTPS.
+
+## Languages and branding
+
+The dashboard is in **English or French**: each user picks it in the sidebar (or on the login page) and it is remembered. Texts are wrapped in `t()` (`frontend/src/i18n.js`) and translated in `frontend/src/i18n/fr.json`; English is the fallback. Each customer can set a **logo and main colour** (Settings → Branding) shown on their dashboard and monthly reports.
 
 ## Files
 

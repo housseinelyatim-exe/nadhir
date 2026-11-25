@@ -17,6 +17,8 @@ __pycache__/
 node_modules/
 dist/
 *.db
+*.db-wal
+*.db-shm
 
 # Dashboard login secrets (generated on first start)
 .secret_key
@@ -27,3 +29,7 @@ dist/
 box/camera_*.jpg
 box/snapshot*.jpg
 box/pi/box.env
+box/alarm_refs/
+box/.update_state.json
+box/.update_backup.tar.gz
+box/*.new

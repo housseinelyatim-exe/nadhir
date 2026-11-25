@@ -64,6 +64,8 @@ It prints the administrator's **temporary password** and the **box token** for t
 
 More:
 
+Most of this is also on the dashboard's **Customers** page (vendor staff only): create customers, add substations, boxes and logins, reset passwords, see every box's health and software version, and switch automatic updates per substation.
+
 | Need | Command |
 |---|---|
 | See all customers, sites, boxes, setup status | `api.py customers` |
@@ -84,6 +86,10 @@ API_URL=https://nadhir-demo.duckdns.org NADHIR_DEVICE_TOKEN=<that customer's box
 Add `SOURCE=picam`, `GPIO=0` and so on as before. This installs only the sensor box, writes `box/pi/box.env`, and turns off the Pi's own dashboard. Check it with `journalctl -u nadhir-box -f`: readings should be stored, and the dashboard shows them.
 
 **Test the failure case:** unplug the Pi. Within about 2 minutes contact 1 gets a SYSTEM OFFLINE message on Telegram. Plug it back in, and "back online" follows.
+
+## Box software updates
+
+Boxes update themselves from this server: after you deploy new box code (`box/`, `vision/src/nadhir_reader.py`, `alarm-listener/live_alarm.py`, `dashboard/backend/rules.py`), every box with automatic updates installs it within a minute, after checking it, and rolls back on its own if it keeps failing. Turn updates off per substation on the Customers page to hold a site at its current version. Get a Telegram message about boxes needing attention with `api.py vendor-telegram`.
 
 ## Everyday
 
