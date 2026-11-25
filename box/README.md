@@ -5,7 +5,7 @@ The on-site program that connects the sensors to the dashboard. It replaces the 
 ```
 camera / photos ──► vision reader ──┐
                                     ├──► rules (NORMAL / WATCH / INTERVENE_NOW) ──► dashboard API ──► dashboard
-microphone ──► alarm fingerprint ───┘                                     └──► alert (+ optional Telegram)
+microphone ──► alarm fingerprint ───┘                                     └──► alert ──► API sends it on Telegram
 ```
 
 | Step | Code it reuses |
@@ -16,7 +16,7 @@ microphone ──► alarm fingerprint ───┘                             
 | Thresholds | the dashboard's Settings (`GET /api/config`) |
 | Store readings and alerts | `POST /api/readings`, `POST /api/alerts` |
 
-An alert is created when the state gets worse (NORMAL → WATCH → INTERVENE_NOW). If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set (same bot as the alarm listener), the alert is also sent to Telegram.
+An alert is created when the state gets worse (NORMAL → WATCH → INTERVENE_NOW). The box sends no messages itself: the dashboard API notifies the escalation contacts on Telegram (see `../ALERTS.md`).
 
 ## Setup
 

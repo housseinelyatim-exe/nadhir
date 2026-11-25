@@ -4,13 +4,18 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 
-from flask import Flask, g, jsonify, request, send_from_directory
+import re
+import secrets
+
+from flask import Flask, g, jsonify, request, send_from_directory, session
 
 import auth
+import notifier
 
 DB_FILE = os.getenv("NADHIR_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "nadhir.db"))
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
 PORT = int(os.getenv("API_PORT", "8080"))
+HOST = os.getenv("API_HOST", "0.0.0.0")                  # 127.0.0.1 on a server behind a proxy
 # Built dashboard (npm run build). When it exists the API also serves the dashboard, so one
 # process on one port is enough (used on the Raspberry Pi; Vite is only needed for development).
 FRONTEND_DIST = os.getenv("NADHIR_FRONTEND", os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -50,6 +55,10 @@ SEED_INSTRUMENTS = [
 ]
 
 app = Flask(__name__)
+if os.getenv("NADHIR_BEHIND_PROXY") == "1":            # behind Caddy/nginx: real client IP for the login lockout
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+TELEGRAM_ON = False                                     # set at start when a bot token is configured
 
 
 # ── database ─────────────────────────────────────────────────────────────
@@ -57,6 +66,8 @@ def init_db():
     db = sqlite3.connect(DB_FILE)
     try:
         db.executescript(open(SCHEMA_FILE).read())            # idempotent (IF NOT EXISTS)
+        if "telegram_chat_id" not in [c[1] for c in db.execute("PRAGMA table_info(contacts)")]:
+            db.execute("ALTER TABLE contacts ADD COLUMN telegram_chat_id TEXT")   # databases made before Telegram
         db.executemany("INSERT OR IGNORE INTO instruments VALUES (?,?,?,?,?,?,?)", SEED_INSTRUMENTS)
         db.commit()
     finally:
@@ -337,6 +348,10 @@ def create_alert():
     for x in a["responses"]:                           # only used when replaying an alert
         db.execute("INSERT INTO alert_responses (alert_id, role, reply, replied_at) VALUES (?,?,?,?)",
                    (a["alert_id"], x["role"], x["reply"], x["replied_at"]))
+    # The API notifies people (Telegram for now). An alert that already lists recipients or
+    # responses was notified by its sender (the simulator) or is a replay, so it is not sent again.
+    if TELEGRAM_ON and not a["recipients"] and not a["responses"]:
+        notifier.queue(db, a["alert_id"])
     db.commit()
     return jsonify(ok=True, snapshot_reading_id=snapshot), 201
 
@@ -447,8 +462,120 @@ def get_config():
     db = get_db()
     return jsonify(
         instruments=[dict(x) for x in db.execute("SELECT * FROM instruments ORDER BY kind, instrument_id")],
-        contacts=[dict(x) for x in db.execute("SELECT * FROM contacts ORDER BY escalation_order")],
+        contacts=[contact_out(x) for x in db.execute("SELECT * FROM contacts ORDER BY escalation_order")],
         settings={row["key"]: row["value"] for row in db.execute("SELECT key, value FROM settings")})
+
+
+# ── escalation contacts (edited from the Settings page) ──────────────────
+PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")           # E.164, ready for SMS later
+LINK_MINUTES = 30
+
+
+def contact_problems(x):
+    if not isinstance(x.get("name"), str) or not x["name"].strip() or len(x["name"]) > 80:
+        return "name is required (max 80 characters)"
+    if x.get("role") not in ROLES:
+        return f"role must be one of {ROLES}"
+    phone = x.get("phone")
+    if not isinstance(phone, str) or not PHONE_RE.match(phone.replace(" ", "")):
+        return "phone must be in international format, e.g. +21698123456"
+    order = x.get("escalation_order")
+    if order is not None and (not isinstance(order, int) or isinstance(order, bool) or not 1 <= order <= 99):
+        return "escalation_order must be a whole number from 1 to 99, or empty (not in the chain)"
+    return None
+
+
+def admin_only():
+    """Contacts are changed by signed-in people, never by a device token."""
+    return None if session.get("user") else fail(403, "sign in to change contacts")
+
+
+def contact_out(row):
+    c = dict(row)
+    c["telegram_linked"] = c.pop("telegram_chat_id") is not None   # the chat ID itself stays on the server
+    return c
+
+
+@app.get("/api/contacts")
+def list_contacts():
+    db = get_db()
+    rows = db.execute("SELECT * FROM contacts ORDER BY escalation_order IS NULL, escalation_order, contact_id")
+    bot = db.execute("SELECT value FROM settings WHERE key = 'telegram_bot_username'").fetchone()
+    return jsonify(contacts=[contact_out(r) for r in rows], roles=ROLES,
+                   telegram={"enabled": TELEGRAM_ON, "bot": bot["value"] if bot else None})
+
+
+@app.post("/api/contacts")
+def add_contact():
+    if (denied := admin_only()):
+        return denied
+    x = body()
+    if x is None:
+        return fail(400, "expected a JSON body")
+    if (problem := contact_problems(x)):
+        return fail(400, problem)
+    db = get_db()
+    cur = db.execute("INSERT INTO contacts (name, role, phone, escalation_order) VALUES (?,?,?,?)",
+                     (x["name"].strip(), x["role"], x["phone"].replace(" ", ""), x.get("escalation_order")))
+    db.commit()
+    return jsonify(contact_out(db.execute("SELECT * FROM contacts WHERE contact_id = ?", (cur.lastrowid,)).fetchone())), 201
+
+
+@app.put("/api/contacts/<int:contact_id>")
+def edit_contact(contact_id):
+    if (denied := admin_only()):
+        return denied
+    x = body()
+    if x is None:
+        return fail(400, "expected a JSON body")
+    if (problem := contact_problems(x)):
+        return fail(400, problem)
+    db = get_db()
+    cur = db.execute("UPDATE contacts SET name = ?, role = ?, phone = ?, escalation_order = ? WHERE contact_id = ?",
+                     (x["name"].strip(), x["role"], x["phone"].replace(" ", ""), x.get("escalation_order"), contact_id))
+    db.commit()
+    if cur.rowcount == 0:
+        return fail(404, f"contact {contact_id} not found")
+    return jsonify(contact_out(db.execute("SELECT * FROM contacts WHERE contact_id = ?", (contact_id,)).fetchone()))
+
+
+@app.delete("/api/contacts/<int:contact_id>")
+def delete_contact(contact_id):
+    if (denied := admin_only()):
+        return denied
+    db = get_db()
+    cur = db.execute("DELETE FROM contacts WHERE contact_id = ?", (contact_id,))
+    db.commit()
+    return jsonify(ok=True) if cur.rowcount else fail(404, f"contact {contact_id} not found")
+
+
+@app.post("/api/contacts/<int:contact_id>/telegram-link")
+def telegram_link(contact_id):
+    """One-time link: the contact opens it on their phone, presses Start, and the bot links the chat."""
+    if (denied := admin_only()):
+        return denied
+    db = get_db()
+    if not db.execute("SELECT 1 FROM contacts WHERE contact_id = ?", (contact_id,)).fetchone():
+        return fail(404, f"contact {contact_id} not found")
+    bot = db.execute("SELECT value FROM settings WHERE key = 'telegram_bot_username'").fetchone()
+    if not TELEGRAM_ON or not bot:
+        return fail(409, "Telegram is not set up on the server (api.py telegram-setup, then restart the API)")
+    code = secrets.token_urlsafe(16)
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=LINK_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    db.execute("DELETE FROM telegram_link_codes WHERE contact_id = ? OR expires_at < ?", (contact_id, now_iso()))
+    db.execute("INSERT INTO telegram_link_codes (code, contact_id, expires_at) VALUES (?,?,?)", (code, contact_id, expires))
+    db.commit()
+    return jsonify(url=f"https://t.me/{bot['value']}?start={code}", expires_at=expires, minutes=LINK_MINUTES)
+
+
+@app.delete("/api/contacts/<int:contact_id>/telegram")
+def telegram_unlink(contact_id):
+    if (denied := admin_only()):
+        return denied
+    db = get_db()
+    cur = db.execute("UPDATE contacts SET telegram_chat_id = NULL WHERE contact_id = ?", (contact_id,))
+    db.commit()
+    return jsonify(ok=True) if cur.rowcount else fail(404, f"contact {contact_id} not found")
 
 
 # ── built dashboard (optional) ───────────────────────────────────────────
@@ -462,17 +589,88 @@ def frontend(path):
     return send_from_directory(FRONTEND_DIST, "index.html")
 
 
+def cli(argv):
+    """Admin commands. They write to the database, so they work while the API is running."""
+    import argparse
+    p = argparse.ArgumentParser(prog="api.py", description="Nadhir API. No command = start the server.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("create-user", help="create a dashboard login or change its password").add_argument("username")
+    sub.add_parser("telegram-setup", help="save the Telegram bot token from @BotFather")
+    sub.add_parser("contacts", help="list escalation contacts")
+    a = sub.add_parser("add-contact", help="add an escalation contact")
+    a.add_argument("name")
+    a.add_argument("role", choices=ROLES)
+    a.add_argument("phone", help="international format, kept for SMS later (e.g. +21698123456)")
+    a.add_argument("--order", type=int, help="position in the escalation chain (1 = first); omit = not in chain")
+    a.add_argument("--telegram", metavar="CHAT_ID", help="chat ID the bot shows after the contact presses Start")
+    a = sub.add_parser("link-telegram", help="set or change a contact's Telegram chat ID")
+    a.add_argument("contact_id", type=int)
+    a.add_argument("chat_id")
+    sub.add_parser("remove-contact", help="delete a contact").add_argument("contact_id", type=int)
+    a = sub.add_parser("test-alert", help="create a test alert; the running API sends it on Telegram")
+    a.add_argument("--level", choices=LEVELS, default="WATCH")
+    args = p.parse_args(argv)
+
+    db = sqlite3.connect(DB_FILE)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    try:
+        if args.cmd == "create-user":
+            import getpass
+            password = os.getenv("NADHIR_PASSWORD") or getpass.getpass(f"Password for {args.username}: ")
+            try:
+                auth.set_user(db, args.username, password)
+            except ValueError as e:
+                sys.exit(f"Not saved: {e}")
+            print(f"User '{args.username}' saved (password stored as a salted scrypt hash).")
+        elif args.cmd == "telegram-setup":
+            import getpass
+            token = getpass.getpass("Bot token from @BotFather (input hidden): ").strip()
+            try:
+                me = notifier.Bot(token).call("getMe")
+            except RuntimeError as e:
+                sys.exit(f"Not saved: {e}")
+            notifier.save_token(token)
+            print(f"Saved for @{me['username']} in {notifier.TOKEN_FILE.name} (keep it private).\n"
+                  "Next: restart the API, then add contacts and link them to Telegram in the dashboard "
+                  "(Settings → Escalation contacts).")
+        elif args.cmd == "contacts":
+            rows = db.execute("SELECT * FROM contacts ORDER BY escalation_order IS NULL, escalation_order").fetchall()
+            for c in rows:
+                print(f"{c['contact_id']:>3}  order {c['escalation_order'] if c['escalation_order'] is not None else '-':<3} "
+                      f"{c['role']:<20} {c['name']:<24} {c['phone']:<16} "
+                      f"telegram {'linked' if c['telegram_chat_id'] else 'NOT linked'}")
+            print(f"{len(rows)} contact(s). Alerts go to linked contacts with an order (and to linked guards for INTERVENE_NOW).")
+        elif args.cmd == "add-contact":
+            cur = db.execute("INSERT INTO contacts (name, role, phone, escalation_order, telegram_chat_id) "
+                             "VALUES (?,?,?,?,?)", (args.name, args.role, args.phone, args.order, args.telegram))
+            db.commit()
+            print(f"Contact {cur.lastrowid} added: {args.name} ({args.role}).")
+        elif args.cmd == "link-telegram":
+            cur = db.execute("UPDATE contacts SET telegram_chat_id = ? WHERE contact_id = ?",
+                             (args.chat_id, args.contact_id))
+            db.commit()
+            sys.exit(f"Contact {args.contact_id} linked." if cur.rowcount else f"No contact {args.contact_id}.")
+        elif args.cmd == "remove-contact":
+            cur = db.execute("DELETE FROM contacts WHERE contact_id = ?", (args.contact_id,))
+            db.commit()
+            sys.exit(f"Contact {args.contact_id} removed." if cur.rowcount else f"No contact {args.contact_id}.")
+        elif args.cmd == "test-alert":
+            import uuid
+            alert_id = f"T-{now_iso()[:19].replace('-', '').replace(':', '')}-{uuid.uuid4().hex[:6]}"
+            db.execute("INSERT INTO alerts (alert_id, site_id, level, created_at, trigger) VALUES (?,?,?,?,?)",
+                       (alert_id, "site-01", args.level, now_iso(), "TEST alert from api.py test-alert"))
+            notifier.queue(db, alert_id)
+            db.commit()
+            print(f"Test alert {alert_id} created. The running API sends it within ~{notifier.POLL_S} s.")
+    finally:
+        db.close()
+
+
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["create-user"] and len(sys.argv) == 3:
-        import getpass
-        password = os.getenv("NADHIR_PASSWORD") or getpass.getpass(f"Password for {sys.argv[2]}: ")
-        db = sqlite3.connect(DB_FILE)
-        try:
-            auth.set_user(db, sys.argv[2], password)
-        except ValueError as e:
-            sys.exit(f"Not saved: {e}")
-        finally:
-            db.close()
-        sys.exit(f"User '{sys.argv[2]}' saved (password stored as a salted scrypt hash).")
+    if sys.argv[1:]:
+        cli(sys.argv[1:])
+        sys.exit()
     print(f"Nadhir API · http://localhost:{PORT} · db: {DB_FILE}", flush=True)
-    app.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False)
+    TELEGRAM_ON = notifier.start(DB_FILE)
+    app.run(host=HOST, port=PORT, debug=False, use_reloader=False)

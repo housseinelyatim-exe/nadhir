@@ -215,9 +215,15 @@ To demo without real equipment, print gauges with `vision/.venv/bin/python box/m
 
 ---
 
-## 8. Dashboard on another computer instead (optional)
+## 8. Dashboard on another computer instead (recommended for a deployment)
 
-To keep the dashboard on your laptop and use the Pi only as the sensor box:
+**On a server (recommended):** follow [deploy/README.md](deploy/README.md), then run the installer in sensor-box-only mode:
+
+```bash
+API_URL=https://<your-domain> NADHIR_DEVICE_TOKEN=<server .device_token> bash box/pi/install.sh
+```
+
+**On a laptop on the same network** (testing), use the Pi only as the sensor box:
 
 1. On the laptop, run the dashboard as usual (`dashboard/README.md`). The API already listens on the network (port 8080).
 2. On the Pi, create `box/pi/box.env` (start from `box/pi/box.env.example`):
@@ -230,7 +236,7 @@ To keep the dashboard on your laptop and use the Pi only as the sensor box:
 3. On the Pi: `sudo systemctl disable --now nadhir-api && sudo systemctl restart nadhir-box`.
 4. Allow port 8080 through the laptop's firewall.
 
-Telegram alerts go in the same `box.env` file (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`).
+Telegram alerts are sent by the API, so set them up on the machine that runs it (see [ALERTS.md](ALERTS.md)). Running the API off the Pi is the recommended deployment, because then a dead Pi still triggers a SYSTEM OFFLINE alert.
 
 ---
 

@@ -7,7 +7,7 @@ Flask API + SQLite (`backend/`) and a React dashboard (`frontend/`).
 | Overview | Latest dial readings, lamps, siren and recent alerts |
 | Instrument Detail | History chart, latest samples and thresholds for one dial |
 | Alert Log / Alert Detail | Alerts by level, snapshot and response timeline |
-| Settings | Thresholds and escalation contacts (read only) |
+| Settings | Thresholds (read only); escalation contacts: add, edit, delete, link to Telegram |
 | Morning Review | Summary of the last 24 hours |
 
 ## Run
@@ -63,6 +63,7 @@ Run the same command again to change a password.
 
 - `backend/auth.py`: login, password hashing, sessions and device token.
 - `backend/api.py`: receives readings and alerts, validates the exact JSON format, serves the dashboard.
+- `backend/notifier.py`: Telegram alerts, reply buttons, escalation and SYSTEM_OFFLINE alerts (see `../ALERTS.md`).
 - `backend/rules.py`: decides NORMAL / WATCH / INTERVENE_NOW / SYSTEM_OFFLINE (used by the box).
 - `backend/simulator.py`: generates fake readings and scenarios for demos.
 - `backend/schema.sql`: database tables.

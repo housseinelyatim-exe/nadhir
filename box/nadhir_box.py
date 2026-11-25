@@ -30,7 +30,6 @@ import rules                                  # dashboard/backend/rules.py (no e
 
 DEFAULT_CONFIG = Path(__file__).with_name("box_config.json")
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-ROLES_BY_LEVEL = {"WATCH": ["electrician"], "INTERVENE_NOW": ["electrician", "guard"]}
 SEVERITY = {"NORMAL": 0, "SYSTEM_OFFLINE": 0, "WATCH": 1, "INTERVENE_NOW": 2}
 
 
@@ -242,18 +241,6 @@ class Dashboard:
         return True
 
 
-def send_telegram(text):
-    """Optional: the alarm-listener Telegram bot, if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set."""
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not (token and chat):
-        return
-    try:
-        requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": chat, "text": text}, timeout=10).raise_for_status()
-    except requests.RequestException as e:
-        log(f"Telegram message failed ({e.__class__.__name__})")
-
-
 def save_snapshot(frame, vision, debug, path):
     """Draw what the vision module found: green = read OK, orange = uncertain, red = rejected."""
     import cv2
@@ -369,12 +356,10 @@ def main():
             if sent and SEVERITY[result.state] > SEVERITY[previous]:      # state got worse -> alert
                 alert = {"alert_id": f"B-{ts[:19].replace('-', '').replace(':', '')}-{uuid.uuid4().hex[:8]}",
                          "level": result.state, "created_at": ts, "trigger": result.trigger,
-                         "recipients": [{"name": r.capitalize(), "role": r, "notified_at": ts}
-                                        for r in ROLES_BY_LEVEL[result.state]],
+                         "recipients": [],   # the dashboard API notifies the contacts (Telegram)
                          "responses": [], "outcome": None}
                 if api.post("/api/alerts", alert):
                     log(f"Alert {alert['alert_id']} ({result.state}): {result.trigger}")
-                    send_telegram(f"NADHIR {result.state.replace('_', ' ')}: {result.trigger}")
             if sent:
                 previous = result.state
             if indicator:                         # local lights follow the state even if the API is down

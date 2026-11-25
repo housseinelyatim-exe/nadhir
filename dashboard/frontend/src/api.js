@@ -35,9 +35,11 @@ export function useAPI(path, interval = 5000) {
   return result.path === path ? result : { path, data:null, error:'', loading:true };
 }
 
-export async function postJSON(path, body) {
+export const postJSON = (path, body) => sendJSON('POST', path, body);
+
+export async function sendJSON(method, path, body) {
   const response = await fetch(`/api${path}`, {
-    method: 'POST', credentials: 'same-origin',
+    method, credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body || {}),
   });

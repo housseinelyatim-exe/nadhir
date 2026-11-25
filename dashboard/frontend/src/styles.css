@@ -152,6 +152,28 @@ summary { cursor: pointer; }
 .contacts li { display: flex; align-items: baseline; gap: 1.2em; border-bottom: 1px solid var(--line); padding: .95em .1em; }
 .contacts li > span { font-size: 1.3em; font-family: var(--serif); }
 .contacts small { display: block; color: var(--muted); font-size: .78em; margin-top: .2em; }
+.btn { font: inherit; font-size: .86em; font-weight: 600; padding: .45em .95em; border: 1px solid #245682; border-radius: 7px; color: #fff; background: #245682; cursor: pointer; }
+.btn:hover { background: #1c4769; }
+.btn:disabled { opacity: .65; cursor: wait; }
+.btn.secondary { color: var(--ink); background: #fcfaf6; border-color: #c4c4c4; }
+.btn.secondary:hover { background: #eef0f2; }
+.btn.danger { background: #9b3b28; border-color: #9b3b28; }
+.btn:focus-visible, .contact-form input:focus-visible, .contact-form select:focus-visible { outline: 3px solid #4b8bb7; outline-offset: 2px; }
+.contacts-panel > .caption { font-size: .84em; margin-bottom: .8em; text-align: left; }
+.contacts-panel > .btn { margin-top: 1em; }
+.contacts.editable li { flex-wrap: wrap; align-items: flex-start; }
+.contact-info { flex: 1; min-width: 12em; }
+.contact-info .linked { color: #2f6b3f; }
+.contact-info .unlinked { color: #8a5a14; }
+.contact-actions { display: flex; flex-wrap: wrap; gap: .45em; }
+.contact-form { flex: 1; display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: .6em .8em; align-items: end; margin-top: .8em; }
+.contacts .contact-form { margin-top: 0; }
+.contact-form label { display: grid; gap: .3em; font-size: .8em; font-weight: 600; color: var(--muted); }
+.contact-form input { font: inherit; font-size: 1.15em; font-weight: 400; color: var(--ink); padding: .4em .6em; border: 1px solid #c4c4c4; border-radius: 7px; background: #fff; min-width: 0; }
+.contact-form select { font-size: 1.15em; font-weight: 400; }
+.contact-form .contact-actions { grid-column: 1 / -1; }
+.link-box { margin-top: .7em; padding: .8em 1em; border: 1px solid #becbd1; border-radius: 8px; background: #eef3f6; font-size: .86em; display: grid; gap: .55em; }
+.link-box a { word-break: break-all; color: #245682; }
 .review-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
 .review-period { position: absolute; top: clamp(84px, calc(8.5 * var(--u)),145px); right: var(--pad); }
 .review-bottom { grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); }
