@@ -42,7 +42,8 @@ ssh -i nadhir.pem ubuntu@<elastic-ip>
 git clone https://github.com/housseinelyatim-exe/nadhir.git     # private repo: GitHub username + personal access token
 cd nadhir
 DOMAIN=dashboard.nadhir-app.tech DOMAIN_ALIASES=16-192-100-31.sslip.io \
-  LANDING="nadhir-app.tech www.nadhir-app.tech www.16-192-100-31.sslip.io" bash deploy/server-setup.sh
+  LANDING="nadhir-app.tech www.nadhir-app.tech www.16-192-100-31.sslip.io" \
+  BACKUP_BUCKET=nadhir-backups-627511992193 bash deploy/server-setup.sh
 ```
 
 It takes about 5 minutes. It installs the API, the built dashboard, Caddy (automatic HTTPS), a service that starts on boot and a nightly backup to `~/nadhir-backups`. Then:
@@ -106,10 +107,13 @@ Boxes update themselves from this server: after you deploy new box code (`box/`,
 |---|---|
 | Update after `git pull` | `DOMAIN=… bash deploy/server-setup.sh` |
 | API / alert log | `journalctl -u nadhir-api -f` |
-| Backups | `ls ~/nadhir-backups` (one file per night, 14 kept) |
+| Backups | `ls ~/nadhir-backups` (one file per night, 14 kept on the server) · S3 copies: `aws s3 ls s3://nadhir-backups-627511992193/nadhir/` (from your laptop, kept 90 days) |
+| Backup now | `bash ~/nadhir/deploy/backup.sh before-change` (also uploads to S3) |
 | Restore a backup | `sudo systemctl stop nadhir-api && cp ~/nadhir-backups/nadhir-2026-11-25.db ~/nadhir/dashboard/backend/nadhir.db && sudo systemctl start nadhir-api` |
 
-Backups stay on the same server, so they protect against a corrupted database but not against losing the server. Download one now and then with `scp -i nadhir.pem ubuntu@<ip>:nadhir-backups/*.db .`.
+**Off-server copies.** Every backup is also uploaded to the private S3 bucket `nadhir-backups-627511992193` (encrypted, public access blocked, deleted after 90 days). The server uses the IAM role `nadhir-server`, which may **only upload** to `nadhir/`: it can't list, read or delete, so a break-in on the server can't destroy the backups, and no AWS keys sit on the server. Deploy with `BACKUP_BUCKET=nadhir-backups-627511992193` to keep this on.
+
+**Restore from S3** (server lost): on your laptop `aws s3 cp s3://nadhir-backups-627511992193/nadhir/<file>.db nadhir.db --profile nadhir`, copy it to the new server as `~/nadhir/dashboard/backend/nadhir.db`, run the setup, then `api.py telegram-setup` again (the bot token and session key are not in the database; everyone simply signs in again).
 
 ## Limits
 

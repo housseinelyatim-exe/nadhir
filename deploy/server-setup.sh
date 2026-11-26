@@ -23,6 +23,7 @@ LANDING="${LANDING:-www.$DOMAIN}"
 DASHBOARD_HOSTS="$(echo $DOMAIN $DOMAIN_ALIASES | sed 's/ \+/, /g')"   # Caddy wants "a, b"
 LANDING_HOSTS="$(echo $LANDING | sed 's/ \+/, /g')"
 LANDING_PUBLIC="${LANDING_PUBLIC:-0}"
+BACKUP_BUCKET="${BACKUP_BUCKET:-}"          # S3 bucket for off-server backups (the server's IAM role uploads)
 USER_NAME="$(id -un)"
 BACKUP_DIR="$HOME/nadhir-backups"
 
@@ -109,8 +110,15 @@ $LANDING_HOSTS {
 }
 CADDY
 
-echo "== Nightly database backup (03:00 UTC, 14 days kept in $BACKUP_DIR)"
+echo "== Nightly database backup (03:00 UTC, 14 days kept in $BACKUP_DIR${BACKUP_BUCKET:+, copied to s3://$BACKUP_BUCKET})"
 mkdir -p "$BACKUP_DIR"
+if [ -n "$BACKUP_BUCKET" ] && ! command -v aws >/dev/null; then
+  echo "== AWS CLI (uploads backups to S3)"
+  sudo apt-get install -y unzip
+  arch="$(uname -m)"; tmp="$(mktemp -d)"
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$arch.zip" -o "$tmp/awscli.zip"
+  unzip -q "$tmp/awscli.zip" -d "$tmp" && sudo "$tmp/aws/install" --update && rm -rf "$tmp"
+fi
 sudo tee /etc/systemd/system/nadhir-backup.service >/dev/null <<UNIT
 [Unit]
 Description=NADHIR database backup
@@ -118,7 +126,9 @@ Description=NADHIR database backup
 [Service]
 Type=oneshot
 User=$USER_NAME
-ExecStart=/bin/sh -c 'sqlite3 $ROOT/dashboard/backend/nadhir.db ".backup $BACKUP_DIR/nadhir-\$(date -u +%%F).db" && find $BACKUP_DIR -name "nadhir-*.db" -mtime +14 -delete'
+Environment=BACKUP_DIR=$BACKUP_DIR
+Environment=BACKUP_BUCKET=$BACKUP_BUCKET
+ExecStart=$ROOT/deploy/backup.sh nightly
 UNIT
 sudo tee /etc/systemd/system/nadhir-backup.timer >/dev/null <<UNIT
 [Unit]
@@ -149,5 +159,5 @@ Next, in $ROOT/dashboard/backend:
                        then dashboard → Settings → Escalation contacts, and api.py test-alert (see $ROOT/ALERTS.md)
   3. Pi:               API_URL=https://$DOMAIN NADHIR_DEVICE_TOKEN=$(cat "$ROOT/dashboard/backend/.device_token" 2>/dev/null || echo '<see .device_token>') bash box/pi/install.sh
                        (keep that token private: it lets a device write readings)
-Logs: journalctl -u nadhir-api -f      Backups: ls $BACKUP_DIR
+Logs: journalctl -u nadhir-api -f      Backups: ls $BACKUP_DIR${BACKUP_BUCKET:+ and s3://$BACKUP_BUCKET/nadhir/}
 DONE
