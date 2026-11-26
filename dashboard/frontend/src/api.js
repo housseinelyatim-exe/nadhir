@@ -1,7 +1,26 @@
 import { useEffect, useState } from 'react';
 
+// The substation this browser is looking at. Sent with every request; the API only accepts
+// sites of the signed-in user's customer (vendor staff: any site).
+let currentSite = localStorage.getItem('nadhir.site') || '';
+export function setSite(id) {
+  currentSite = id || '';
+  if (id) localStorage.setItem('nadhir.site', id);
+}
+const siteHeader = () => currentSite ? { 'X-Site': currentSite } : {};
+// For URLs used directly by the browser (an <audio> src can't send headers).
+export const withSite = path => `/api${path}${path.includes('?') ? '&' : '?'}site=${encodeURIComponent(currentSite)}`;
+
+export async function uploadRaw(path, blob) {
+  const response = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', body: blob,
+    headers: { 'Content-Type': blob.type || 'application/octet-stream', Accept: 'application/json', ...siteHeader() } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Upload failed (${response.status}).`);
+  return data;
+}
+
 export async function getJSON(path, signal) {
-  const response = await fetch(`/api${path}`, { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const response = await fetch(`/api${path}`, { signal, credentials: 'same-origin', headers: { Accept: 'application/json', ...siteHeader() } });
   if (response.status === 401) { window.dispatchEvent(new Event('nadhir:logged-out')); throw new Error('Login required.'); }
   if (!response.ok) throw new Error(`API request failed (${response.status}). Check that your Flask API is running.`);
   const type = response.headers.get('content-type') || '';
@@ -35,13 +54,22 @@ export function useAPI(path, interval = 5000) {
   return result.path === path ? result : { path, data:null, error:'', loading:true };
 }
 
-export async function postJSON(path, body) {
+export const postJSON = (path, body) => sendJSON('POST', path, body);
+
+export async function sendJSON(method, path, body) {
   const response = await fetch(`/api${path}`, {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...siteHeader() },
     body: JSON.stringify(body || {}),
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  const isJSON = (response.headers.get('content-type') || '').includes('application/json');
+  const data = isJSON ? await response.json().catch(() => ({})) : {};
+  if (!response.ok && !isJSON) {
+    // Not an answer from the NADHIR API: the /api proxy is missing or another program has the port.
+    throw new Error(`The NADHIR API did not answer (HTTP ${response.status}). Open http://127.0.0.1:8080/api/health: `
+      + 'it must show {"app":"nadhir"}. If not, start dashboard/backend/api.py (latest code) or free port 8080, '
+      + 'then restart "npm run dev" from dashboard/frontend.');
+  }
+  if (!response.ok) throw new Error(data.error || (data.errors || []).join(' ') || `Request failed (${response.status}).`);
   return data;
 }

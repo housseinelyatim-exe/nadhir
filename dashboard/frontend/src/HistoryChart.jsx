@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { t } from './i18n';
 import { measurement, stamp, valid } from './ui';
 
 // Gaps keep rejected or missing values out of the plotted line.
@@ -14,7 +15,7 @@ export default function HistoryChart({ points, unit, name, offlineTimeout }) {
   const series = points.map(p => ({...p, t: Date.parse(p.ts)}))
     .filter(p => Number.isFinite(p.t)).sort((a,b) => a.t-b.t);
   const values = series.filter(valid).map(p => p.value);
-  if (!values.length) return <div ref={element} className="chart-empty">Awaiting readable samples.</div>;
+  if (!values.length) return <div ref={element} className="chart-empty">{t("Awaiting readable samples.")}</div>;
   const min = Math.min(...values), max = Math.max(...values);
   const nominal = unit === 'bar' ? 0.2 : 4;
   const span = Math.max(max - min, nominal);

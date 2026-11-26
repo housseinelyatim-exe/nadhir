@@ -166,6 +166,13 @@ def _assign(dets, cfgs):
     out += [(None, dets[i]) for i in rest_d if i not in used_d]                           # 4) detections without a config
     return out
 
+def _inside(a, b):
+    # Fraction of box a's area that lies inside box b
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    area = max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+    return w * h / area
+
 def _boxes(res, names=None, with_label=False):
     out = []
     for b in res.boxes:
@@ -184,6 +191,9 @@ def read_image_debug(src, timestamp=None):
     m = models()
     gd = _boxes(m['G'].predict(img, conf=0.3, verbose=False)[0])
     ld = _boxes(m['B'].predict(img, conf=0.3, verbose=False)[0], m['B'].names, with_label=True)
+    # The lamp model also fires on round dial faces ("lamp_off"). A lamp box lying mostly inside a
+    # detected dial is that dial, not a lamp: without this, a dial could take the alarm_red slot.
+    ld = [l for l in ld if not any(_inside(l['box'], g['box']) > 0.6 for g in gd)]
 
     dials, dbg_d, extra = [], [], len(DIALS)
     for cfg, det in _assign(gd, DIALS):

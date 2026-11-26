@@ -7,9 +7,9 @@ NADHIR is a non-invasive monitoring prototype for transformer substations. It wa
 ```
 nadhir/
 ├── vision/            Computer vision: reads analog dials and alarm lamps from images (YOLOv8)
-├── alarm-listener/    Audio: detects an alarm sound from a microphone and sends a Telegram alert
+├── alarm-listener/    Audio: detects an alarm sound from a microphone
 ├── box/               On-site program: camera + microphone -> vision + audio -> rules -> dashboard
-├── dashboard/         Flask API + SQLite + React dashboard (and a simulator for demos)
+├── dashboard/         Flask API + SQLite + React dashboard + Telegram alerts (and a simulator for demos)
 └── website/           Landing page with an interactive 3D substation model (static HTML/JS)
 ```
 
@@ -19,7 +19,7 @@ How the parts connect:
 camera ──► vision ──┐
                     ├──► box (rules) ──► dashboard API ──► dashboard (http://localhost:5173)
 microphone ► alarm ─┘                         ▲
-                       simulator (demo data) ─┘
+                       simulator (demo data) ─┘     └──► Telegram alerts + escalation ──► contacts
 ```
 
 Each folder has its own README.
@@ -60,3 +60,11 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
 See each module's README for details, calibration and limitations.
+
+**Testing on Windows with an NVIDIA GPU** (camera, microphone, dashboard, login): see [TESTING_WINDOWS.md](TESTING_WINDOWS.md).
+
+**Alerts on Telegram** (stand-in for SMS: escalation chain, reply buttons, offline alert): see [ALERTS.md](ALERTS.md).
+
+**Deployment** (dashboard, database and alerts on an AWS server; the Pi as the sensor box): see [deploy/README.md](deploy/README.md).
+
+**Physical prototype on a Raspberry Pi 4** (camera, USB mic, LEDs + buzzer, dashboard on the Pi, start on boot): see [RASPBERRY_PI.md](RASPBERRY_PI.md).

@@ -131,7 +131,7 @@ def record_reference(path, device, duration):
     print(f"Reference saved to {path}", flush=True)
 
 
-def listen(path, device, threshold, cooldown, dry_run, notification="sms"):
+def listen(path, device, threshold, cooldown, dry_run, notification="telegram"):
     reference, samples_needed = load_reference(path)
     if not dry_run:
         # Validate configuration before starting the microphone.
@@ -202,7 +202,7 @@ def main():
     parser.add_argument("--cooldown", type=float, default=60)
     parser.add_argument("--duration", type=float, default=10, help="Reference recording duration in seconds")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--notification", choices=("sms", "telegram"), default="sms")
+    parser.add_argument("--notification", choices=("sms", "telegram"), default="telegram")
     args = parser.parse_args()
     if not 0 < args.threshold <= 1 or args.cooldown < 0 or args.duration < 2:
         parser.error("Threshold must be in (0, 1] and cooldown must be nonnegative.")
