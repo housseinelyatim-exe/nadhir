@@ -21,51 +21,33 @@ An alert is created when the state gets worse (NORMAL → WATCH → INTERVENE_NO
 
 **Which site?** Each box has its own token (`NADHIR_DEVICE_TOKEN`, from the dashboard's Settings → Boxes or `api.py add-box`). The server files every reading under the site that token belongs to. On a Raspberry Pi the token and server address live in `box/pi/box.env`.
 
-## Setup
+## Install
 
-The box reuses the vision environment and adds the audio packages:
-
-```bash
-cd vision
-python3.12 -m venv .venv                       # skip if it already exists
-.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-.venv/bin/pip install -r requirements.txt -r ../alarm-listener/requirements.txt
-```
-
-**The alarm sound.** On a real site, manage it in the dashboard (**Settings → Alarm sounds**: upload a recording, or *Record from the box*); the box downloads every sound into `box/alarm_refs/` and listens for all of them. For a local test without the dashboard, record one reference (`alarm-listener/alarm_reference.wav`, used when the site has no sound):
+The box runs on a Raspberry Pi as the `nadhir-box` service, installed by `box/pi/install.sh` with the site's box token and the server address:
 
 ```bash
-cd alarm-listener
-../vision/.venv/bin/python live_alarm.py record
+API_URL=https://dashboard.nadhir-app.tech NADHIR_DEVICE_TOKEN=<box token> bash box/pi/install.sh
 ```
 
-## Run
+The installer writes `box/pi/box.env` and starts the service with the options below (`SOURCE`, `INTERVAL`, `GPIO`, `AUDIO`). Full guide: [`RASPBERRY_PI.md`](../RASPBERRY_PI.md).
 
-Start the dashboard (see `dashboard/README.md`) **without the simulator**, then from the repository root. Locally, without a token, the box uses the Demo site's token (`dashboard/backend/.device_token`):
+**The alarm sound** is managed in the dashboard (**Settings → Alarm sounds**: upload a recording, or *Record from the box*); the box downloads every sound into `box/alarm_refs/` and listens for all of them.
 
-```bash
-API_URL=https://dashboard.nadhir-app.tech NADHIR_DEVICE_TOKEN=<box token> vision/.venv/bin/python box/nadhir_box.py   # a real site
-vision/.venv/bin/python box/nadhir_box.py                       # camera 0
-vision/.venv/bin/python box/nadhir_box.py --source photo.jpg    # one photo, read again every 5 s
-vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of photos, cycled
-```
+## Service options
 
 | Option | Default | Use |
 |---|---|---|
-| `--source` | `0` | Camera index, `picam` (Raspberry Pi camera module), image file or folder |
-| `--interval` | `5` | Seconds between readings |
-| `--api` | `$API_URL`, else `http://127.0.0.1:8080` | Server address |
+| `--source` | `0` | Camera index, `picam` (Raspberry Pi camera module), image file or folder (test images instead of a camera) |
+| `--interval` | `10` on the Pi | Seconds between readings |
+| `--api` | `$API_URL` | Server address (`https://dashboard.nadhir-app.tech`) |
 | `--config` | `box/box_config.json` | Dial calibration and lamp colours |
 | `--no-audio` | off | Run without the microphone |
 | `--audio-device` | system default | Microphone index (`live_alarm.py devices`) |
 | `--siren-threshold` | `0.23` | Match score that counts as the alarm |
 | `--siren-hold` | `10` | Seconds a match stays "detected" |
-| `--once` | off | Send one reading and stop |
-| `--dry-run` | off | Print the JSON instead of sending it |
-| `--snapshot FILE` | off | Save each image with the detected dials/lamps drawn on it, to aim the camera |
-| `--gpio` | off | Raspberry Pi: show the state on LEDs and a buzzer (pins in `box_config.json` → `gpio`) |
-
-On a Raspberry Pi, `box/pi/install.sh` installs everything and runs the box as a service. See [`RASPBERRY_PI.md`](../RASPBERRY_PI.md).
+| `--snapshot FILE` | `box/snapshot.jpg` on the Pi | Image with the detected dials/lamps drawn on it, to aim the camera |
+| `--gpio` | on the Pi | Show the state on LEDs and a buzzer (pins in `box_config.json` → `gpio`) |
+| `--once`, `--dry-run` | off | One reading only / print instead of sending (checks on the Pi) |
 
 ## On its own
 
@@ -74,7 +56,9 @@ On a Raspberry Pi, `box/pi/install.sh` installs everything and runs the box as a
 - **Over-the-air updates.** `bundle.py` lists the files that make up the box program; the server publishes them as a bundle with a version (`v-<hash>`). A box with a different version downloads it, checks the sha256, compiles and smoke-tests it, backs up the old files, swaps them and restarts. If the new version fails to start 3 times, `updater.py` restores the backup. The server's version always wins, even if older.
 - If the box stops sending, the dashboard shows SYSTEM_OFFLINE after 30 s (site setting), and contacts are alerted after 2 minutes.
 
-## Check the camera and microphone
+## Check the camera and microphone (on the Pi)
+
+Stop the service first (`sudo systemctl stop nadhir-box`), then from `~/nadhir`:
 
 ```bash
 vision/.venv/bin/python box/check_devices.py --listen 5     # lists devices, saves box/camera_N.jpg, shows mic level

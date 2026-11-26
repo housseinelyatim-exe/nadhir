@@ -14,8 +14,6 @@ The Pi is the **sensor box** installed at a customer's substation. It watches th
 
 One service starts on boot: `nadhir-box`. The box updates its own software from the server (section 7).
 
-> A demo mode where the Pi also runs the dashboard exists (section 10), but for real sites the dashboard belongs on the server: if the Pi dies, the server still raises a SYSTEM OFFLINE alert.
-
 ---
 
 ## 1. Shopping list
@@ -276,14 +274,3 @@ Printed gauges also work (`box/make_test_dial.py 62 dial.jpg`), and a kitchen di
 | `Microphone stopped` | USB mic unplugged, or wrong `--audio-device` |
 | Siren false alarms | Record a cleaner reference from the box, or raise `--siren-threshold` (e.g. 0.3) |
 | The box went back to older code | The server has older box code: deploy the server (section 4) |
-
-## 10. Demo mode: everything on the Pi
-
-For a stand-alone demo without a server, run the installer **without** `API_URL`: it also installs the dashboard on the Pi (`nadhir-api` service, port 8080, built web page) and the box sends to it.
-
-```bash
-bash box/pi/install.sh                                         # or SOURCE=picam …
-cd ~/nadhir/dashboard/backend && .venv/bin/python api.py create-user admin
-```
-
-Open `http://<pi-address>:8080` on the same network. Telegram alerts then need `api.py telegram-setup` on the Pi ([ALERTS.md](ALERTS.md)), and nobody is told if the Pi itself fails: don't use this on a real site.
