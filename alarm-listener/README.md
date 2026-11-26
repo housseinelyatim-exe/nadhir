@@ -1,6 +1,8 @@
 # Alarm Listener
 
-A microphone listens for an acoustic fingerprint of an alarm and sends a Telegram message when the sound matches. This is an experimental prototype for testing, and detection depends on the alarm, microphone placement and background noise.
+A microphone listens for an acoustic fingerprint of an alarm and reports when the sound matches. Detection depends on the alarm, microphone placement and background noise.
+
+> **In the product, the box uses this module** (`box/nadhir_box.py` imports the matcher, with every alarm sound of the site from the dashboard) and the **server** sends the alerts. The standalone listener and its Telegram script below are the original prototype, useful to test a microphone or a reference on its own.
 
 ## Windows setup
 

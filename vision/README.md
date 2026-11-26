@@ -117,7 +117,7 @@ reading = nr.read_sequence(five_images)    # smooths each dial with the median o
 
 ### Integration with the dashboard
 
-The dashboard does not need Python or YOLO: it receives the JSON. A small script on the demo laptop loads `nadhir_reader`, reads an image every few seconds and sends the JSON to the dashboard API (route to be agreed with the dashboard team).
+The dashboard does not need Python or YOLO: it receives the JSON. `box/nadhir_box.py` loads `nadhir_reader`, reads an image every few seconds, applies the rules and sends the result to `POST /api/readings` (see `box/README.md`).
 
 ## Datasets
 

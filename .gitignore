@@ -33,3 +33,4 @@ box/alarm_refs/
 box/.update_state.json
 box/.update_backup.tar.gz
 box/*.new
+dashboard/frontend/.vite/

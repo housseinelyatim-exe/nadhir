@@ -13,10 +13,13 @@ microphone ──► alarm fingerprint ───┘                             
 | Read dials and lamps from an image | `vision/src/nadhir_reader.py` |
 | Detect the siren | `alarm-listener/live_alarm.py` (fingerprint matcher) |
 | Decide the system state | `dashboard/backend/rules.py` |
-| Thresholds | the dashboard's Settings (`GET /api/config`) |
-| Store readings and alerts | `POST /api/readings`, `POST /api/alerts` |
+| Thresholds | the site's Settings in the dashboard (`GET /api/config`, refreshed every 60 s) |
+| Store readings and alerts | `POST /api/readings`, `POST /api/alerts`, through the offline queue (`outbox.py`) |
+| Health, alarm sounds, updates | `POST /api/devices/health` every 60 s (`health.py`, `updater.py`) |
 
-An alert is created when the state gets worse (NORMAL → WATCH → INTERVENE_NOW). The box sends no messages itself: the dashboard API notifies the escalation contacts on Telegram (see `../ALERTS.md`).
+An alert is created when the state gets worse (NORMAL → WATCH → INTERVENE_NOW). The box sends no messages itself: the server notifies the site's escalation contacts on Telegram (see `../ALERTS.md`).
+
+**Which site?** Each box has its own token (`NADHIR_DEVICE_TOKEN`, from the dashboard's Settings → Boxes or `api.py add-box`). The server files every reading under the site that token belongs to. On a Raspberry Pi the token and server address live in `box/pi/box.env`.
 
 ## Setup
 
@@ -29,7 +32,7 @@ python3.12 -m venv .venv                       # skip if it already exists
 .venv/bin/pip install -r requirements.txt -r ../alarm-listener/requirements.txt
 ```
 
-For the siren, record the alarm once (saved to `alarm-listener/alarm_reference.wav`, which the box finds automatically):
+**The alarm sound.** On a real site, manage it in the dashboard (**Settings → Alarm sounds**: upload a recording, or *Record from the box*); the box downloads every sound into `box/alarm_refs/` and listens for all of them. For a local test without the dashboard, record one reference (`alarm-listener/alarm_reference.wav`, used when the site has no sound):
 
 ```bash
 cd alarm-listener
@@ -38,9 +41,10 @@ cd alarm-listener
 
 ## Run
 
-Start the dashboard (see `dashboard/README.md`) **without the simulator**, then from the repository root:
+Start the dashboard (see `dashboard/README.md`) **without the simulator**, then from the repository root. Locally, without a token, the box uses the Demo site's token (`dashboard/backend/.device_token`):
 
 ```bash
+API_URL=https://dashboard.nadhir-app.tech NADHIR_DEVICE_TOKEN=<box token> vision/.venv/bin/python box/nadhir_box.py   # a real site
 vision/.venv/bin/python box/nadhir_box.py                       # camera 0
 vision/.venv/bin/python box/nadhir_box.py --source photo.jpg    # one photo, read again every 5 s
 vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of photos, cycled
@@ -50,10 +54,12 @@ vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of ph
 |---|---|---|
 | `--source` | `0` | Camera index, `picam` (Raspberry Pi camera module), image file or folder |
 | `--interval` | `5` | Seconds between readings |
-| `--api` | `http://127.0.0.1:8080` | Dashboard API |
+| `--api` | `$API_URL`, else `http://127.0.0.1:8080` | Server address |
+| `--config` | `box/box_config.json` | Dial calibration and lamp colours |
 | `--no-audio` | off | Run without the microphone |
 | `--audio-device` | system default | Microphone index (`live_alarm.py devices`) |
 | `--siren-threshold` | `0.23` | Match score that counts as the alarm |
+| `--siren-hold` | `10` | Seconds a match stays "detected" |
 | `--once` | off | Send one reading and stop |
 | `--dry-run` | off | Print the JSON instead of sending it |
 | `--snapshot FILE` | off | Save each image with the detected dials/lamps drawn on it, to aim the camera |
@@ -61,7 +67,12 @@ vision/.venv/bin/python box/nadhir_box.py --source photos/      # a folder of ph
 
 On a Raspberry Pi, `box/pi/install.sh` installs everything and runs the box as a service. See [`RASPBERRY_PI.md`](../RASPBERRY_PI.md).
 
-If the box stops sending, the dashboard switches to SYSTEM_OFFLINE after 30 s.
+## On its own
+
+- **Offline queue.** Readings and alerts go into `box/outbox.db` first and are sent in order, once (each has an `X-Client-Ref`), when the server answers. About a week of readings can wait; late alerts are marked as delayed.
+- **Health** every 60 s: version, CPU temperature, disk, memory, camera and mic status, queue size. The server answers with orders: new alarm sounds, a recording request, an update.
+- **Over-the-air updates.** `bundle.py` lists the files that make up the box program; the server publishes them as a bundle with a version (`v-<hash>`). A box with a different version downloads it, checks the sha256, compiles and smoke-tests it, backs up the old files, swaps them and restarts. If the new version fails to start 3 times, `updater.py` restores the backup. The server's version always wins, even if older.
+- If the box stops sending, the dashboard shows SYSTEM_OFFLINE after 30 s (site setting), and contacts are alerted after 2 minutes.
 
 ## Check the camera and microphone
 

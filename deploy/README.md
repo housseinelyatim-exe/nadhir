@@ -56,7 +56,7 @@ Without a domain, `<ip-with-dashes>.sslip.io` works too (free hostname pointing 
 ## 3. Install on the server
 
 ```bash
-ssh -i nadhir.pem ubuntu@<elastic-ip>
+ssh nadhir-server                    # section 1b; on a brand-new server before Session Manager works: ssh -i nadhir.pem ubuntu@<elastic-ip>
 git clone https://github.com/housseinelyatim-exe/nadhir.git     # private repo: GitHub username + personal access token
 cd nadhir
 DOMAIN=dashboard.nadhir-app.tech DOMAIN_ALIASES=16-192-100-31.sslip.io \
@@ -121,9 +121,25 @@ Boxes update themselves from this server: after you deploy new box code (`box/`,
 
 ## Everyday
 
+### Deploy new code (from the laptop, repo root)
+
+The server has no Git copy: the code is copied from your laptop, then the setup is re-run (safe to repeat; the database, secrets and Telegram setup are kept).
+
+```bash
+ssh nadhir-server 'bash ~/nadhir/deploy/backup.sh before-deploy'          # optional safety copy
+rsync -az --exclude .git --exclude node_modules --exclude .venv --exclude dist --exclude .vite \
+  --exclude '*.db*' --exclude .device_token --exclude .secret_key --exclude .telegram_token --exclude box/pi/box.env \
+  --exclude vision/models --exclude vision/notebooks --exclude '*.wav' --exclude __pycache__ --exclude .impeccable \
+  --exclude box/alarm_refs --exclude 'box/.update*' ./ nadhir-server:nadhir/
+ssh nadhir-server 'cd nadhir && DOMAIN=dashboard.nadhir-app.tech DOMAIN_ALIASES=16-192-100-31.sslip.io \
+  LANDING="nadhir-app.tech www.nadhir-app.tech www.16-192-100-31.sslip.io" \
+  BACKUP_BUCKET=nadhir-backups-627511992193 bash deploy/server-setup.sh'
+```
+
+Always pass the **same variables**: leaving out `BACKUP_BUCKET` turns the S3 copies off, leaving out `LANDING` removes the landing page. New box code reaches every box within a minute.
+
 | What | Command (on the server) |
 |---|---|
-| Update after `git pull` | `DOMAIN=… bash deploy/server-setup.sh` |
 | API / alert log | `journalctl -u nadhir-api -f` |
 | Backups | `ls ~/nadhir-backups` (one file per night, 14 kept on the server) · S3 copies: `aws s3 ls s3://nadhir-backups-627511992193/nadhir/` (from your laptop, kept 90 days) |
 | Backup now | `bash ~/nadhir/deploy/backup.sh before-change` (also uploads to S3) |
@@ -135,5 +151,6 @@ Boxes update themselves from this server: after you deploy new box code (`box/`,
 
 ## Limits
 
-- If the site's internet goes down, the Pi can't send readings. The server then raises SYSTEM OFFLINE, which is correct, but **readings taken during the outage are lost**. The Pi doesn't buffer them yet.
-- The API uses Flask's built-in server behind Caddy. That is fine for a few users and one box. A larger deployment would use a production WSGI server, which needs a change to how the Telegram thread starts.
+- If the site's internet goes down, the server raises SYSTEM OFFLINE (correct: nobody can be told otherwise). The box keeps its readings and sends them when the link returns, but **alerts during the cut only reach people through the box's LEDs and buzzer**. A GSM modem on the box would close this gap.
+- The API uses Flask's built-in server behind Caddy, with SQLite. Fine for tens of customers; a larger deployment needs a production WSGI server (and the Telegram notifier in its own process) and probably PostgreSQL.
+- Alerts go through Telegram only; SMS and voice calls are not built yet.

@@ -1,39 +1,39 @@
-# NADHIR dashboard
+# NADHIR dashboard (web page)
 
-Overview opens first. Select an instrument card to see its latest 50 samples, quality, confidence and configured thresholds. Alert Log filters events by level. Open a row to see its snapshot and response timeline. Settings reads instrument limits and escalation contacts from Flask. Morning Review uses the API’s rolling 24-hour summary.
+React + Vite. It talks only to the Flask API (`/api/...`, same origin, session cookie). How to run the whole dashboard, logins and customers: see [`../README.md`](../README.md).
 
-## Update an existing NADHIR project in VS Code
+## Run
 
-Copy the contents of this frontend/src folder into the existing frontend/src folder, including the pages subfolder. Keep the existing database in backend. With the API and simulator running, save your files and refresh the Vite URL. If Vite is stopped, open a PowerShell terminal in frontend and run npm.cmd run dev.
+```bash
+npm install
+npm run dev          # http://localhost:5173, forwards /api to http://127.0.0.1:8080
+npm run build        # dist/ — served by api.py (port 8080) and, on the server, by Caddy
+```
 
-## Run a fresh copy
+On Windows use `npm.cmd` instead of `npm` (PowerShell may block `npm.ps1`); see [`../../TESTING_WINDOWS.md`](../../TESTING_WINDOWS.md).
 
-Open the extracted project folder containing backend and frontend in VS Code. Start three PowerShell terminals from this folder.
+## Pages (`src/pages/`)
 
-Terminal 1 (API)
+| File | Page |
+|---|---|
+| `Overview.jsx` | Live state, dial cards, lamps, siren, last alert |
+| `Instrument.jsx` | One instrument: history chart, quality, thresholds |
+| `Alerts.jsx` | Alert log and alert detail: snapshot, timeline of who was told and who answered, **outcome** |
+| `Summaries.jsx` | Morning review (last 24 h, outcomes) and the Settings layout |
+| `SiteConfig.jsx` | Settings: thresholds, substation and alert timing, boxes with health, branding |
+| `Contacts.jsx` | Escalation contacts: order, role, phone, language, Telegram link |
+| `AlarmSounds.jsx` | The site's alarm sounds: upload (converted to WAV in the browser), record from the box |
+| `Setup.jsx` | First-login setup for a new customer (4 steps) |
+| `Report.jsx` | Monthly report, *Download PDF* through the browser's print |
+| `Vendor.jsx` | Customers page, vendor staff only |
 
-    cd backend
-    python -m pip install -r requirements.txt
-    python api.py
+Other files: `App.jsx` (login, current user, substation, setup gating, branding colour, navigation), `Sidebar.jsx` (pages, substation picker, language), `Login.jsx`, `api.js` (requests; adds the `X-Site` header for the chosen substation), `ui.jsx` (formatting, dial ranges, shared components), `HistoryChart.jsx`, `styles.css` (`--accent` = customer colour; print styles for the report). `LivePages.jsx` and `InstrumentDetail.jsx` are old and unused.
 
-Terminal 2 (simulator)
+## Languages
 
-    cd backend
-    $env:API_URL="http://127.0.0.1:8080"
-    python simulator.py
+English and French. Write texts in English inside `t('…')` (from `src/i18n.js`), with `{name}` placeholders for values, and add the French in `src/i18n/fr.json`. Trigger and health texts coming from the server are translated in `src/triggers.js`. `python3 tests/check_translations.py` (repo root) lists any text missing a French version.
 
-Terminal 3 (dashboard)
+## Static pages (`public/`)
 
-    cd frontend
-    npm.cmd install
-    npm.cmd run dev
-
-Open the Local URL printed by Vite. The simulator controls are at http://localhost:5001. API status is at http://localhost:8080/api/state.
-
-## Source
-
-src/App.jsx handles navigation. src/pages contains the six screens. src/HistoryChart.jsx plots timestamped values and leaves gaps for rejected readings or long signal interruptions. src/ui.jsx provides formatting, dial display ranges and shared components. src/api.js reads JSON and refreshes data. The visual styles are in src/styles.css.
-
-The overview's scale endpoints are display ranges selected to match the preview. The watch and limit thresholds come from /api/config. The morning review and alert tables show the records available in the connected database.
-
-Build with npm run build. For local preview use npm run preview. A deployed static frontend needs its host to forward /api to Flask.
+- `bench.html`: the test bench (three gauges, scenarios, siren), see [`../../RASPBERRY_PI.md`](../../RASPBERRY_PI.md#the-test-bench).
+- `sounds/site-alarm.mp3`: the recorded site alarm used by the bench.
