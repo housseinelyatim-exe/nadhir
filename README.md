@@ -153,6 +153,19 @@ Guide: [deploy/README.md](deploy/README.md).
 
 ---
 
+## Guides
+
+| Guide | For |
+|---|---|
+| [deploy/README.md](deploy/README.md) | The server: connecting (Session Manager), deploying, **adding a customer**, backups, box updates |
+| [RASPBERRY_PI.md](RASPBERRY_PI.md) | Installing a box at a customer's site: SD card, connecting to the Pi, install with the box token, wiring, camera and mic, calibration, test bench |
+| [ALERTS.md](ALERTS.md) | Who gets which alert and when, Telegram bot, replies, languages |
+| [dashboard/README.md](dashboard/README.md) · [dashboard/frontend/README.md](dashboard/frontend/README.md) | Dashboard pages, logins and security, translations, source files |
+| [box/README.md](box/README.md) | The box program: offline queue, health, updates, service options, calibration |
+| [vision/README.md](vision/README.md) · [alarm-listener/README.md](alarm-listener/README.md) | How gauges, lamps and the alarm are recognised; training, accuracy and limits |
+| [website/README.md](website/README.md) | Editing and publishing the landing page |
+| [tests/README.md](tests/README.md) | What each automated test proves |
+
 ## Repository layout
 
 ```
