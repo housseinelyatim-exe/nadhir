@@ -116,6 +116,9 @@ if __name__ == "__main__":
         ("silent for 60 s",            [dial(70)],            [red(0)], quiet, "2026-11-20T01:59:00Z", "SYSTEM_OFFLINE"),
         ("never received",             [],                    [],       quiet, None,  "SYSTEM_OFFLINE"),
     ]
+    failed = 0
     for name, d, l, s, ts, expected in cases:
         got = evaluate(d, l, s, ts, now=NOW).state
+        failed += got != expected
         print(f"{'OK  ' if got == expected else 'FAIL'} {name:28} -> {got}")
+    raise SystemExit(1 if failed else 0)
