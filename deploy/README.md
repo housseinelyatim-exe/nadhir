@@ -16,12 +16,30 @@ The Pi only reads the instruments. The server keeps the dashboard, the database 
    - Name `nadhir`. Image **Ubuntu Server 24.04 LTS**.
    - Instance type **t4g.micro** (ARM) or **t3.micro**. Either is enough, because the heavy vision work runs on the Pi.
    - Key pair: create one and download the `.pem` file. You need it to connect.
-   - Network: allow **SSH** from **My IP** only, plus **HTTPS** and **HTTP** from anywhere (HTTP is only used to get the certificate).
+   - Network: allow **HTTPS** and **HTTP** from anywhere (HTTP is only used to get the certificate). **No SSH port**: you connect through AWS Session Manager (below).
    - Storage: 20 GB gp3.
    - Region: **eu-west-3 (Paris)** or **eu-south-1 (Milan)** is closest to Tunisia.
 3. **Elastic IP:** *EC2 → Elastic IPs → Allocate → Associate* with the instance, so the address never changes.
 
 Rough cost: about $7–10 per month (instance + disk + public IP), so the $100 credit lasts many months. Check the remaining credit under *Billing → Credits*.
+
+## 1b. Connecting to the server (Session Manager, no open port)
+
+Port 22 is closed. SSH goes through **AWS Session Manager**, authenticated by your AWS sign-in, so it works from any network and IP changes don't matter.
+
+1. Server side (done once): the instance role `nadhir-server` has the AWS policy `AmazonSSMManagedInstanceCore`; Ubuntu's `amazon-ssm-agent` registers it.
+2. Laptop (done once): install the AWS CLI and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then add to `~/.ssh/config`:
+   ```
+   Host nadhir-server
+       HostName i-03d08d02bfbad826c
+       User ubuntu
+       IdentityFile ~/.ssh/nadhir-aws.pem
+       IdentitiesOnly yes
+       ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --profile nadhir --region eu-north-1
+   ```
+3. Every few hours the AWS sign-in expires: `aws login --profile nadhir --region eu-north-1`.
+
+Then `ssh nadhir-server`, `rsync … nadhir-server:…` and `scp` work as usual. Emergency only (Session Manager broken): temporarily allow your IP on port 22 in the security group, and remove it afterwards.
 
 ## 2. Domain name (needed for HTTPS)
 
