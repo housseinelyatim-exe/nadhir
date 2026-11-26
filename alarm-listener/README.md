@@ -1,38 +1,19 @@
 # Alarm Listener
 
-A microphone listens for an acoustic fingerprint of an alarm and reports when the sound matches. Detection depends on the alarm, microphone placement and background noise.
+Recognises a substation's alarm sound by its acoustic fingerprint. **The box uses this module** (`box/nadhir_box.py` imports the matcher from `live_alarm.py`) and the **server** sends the alerts.
 
-> **In the product, the box uses this module** (`box/nadhir_box.py` imports the matcher, with every alarm sound of the site from the dashboard) and the **server** sends the alerts. The standalone listener and its Telegram script below are the original prototype, useful to test a microphone or a reference on its own.
+## How it works
 
-## Windows setup
+- A reference recording of the alarm is turned into a fingerprint: the strongest peaks of its spectrogram.
+- The microphone is listened to continuously; each few seconds of sound are compared with every reference of the site. The score is a similarity, not a probability.
+- A score above **0.23** (`--siren-threshold`) counts as the alarm; it stays "detected" for **10 s** (`--siren-hold`) so a pulsing alarm doesn't flicker.
+- A site can have **several alarm sounds** (several units, a horn and a bell…), managed in the dashboard (**Settings → Alarm sounds**): upload a recording, or **Record from the box**, which records 10 s with the box's own microphone (the most accurate reference). The box downloads them into `box/alarm_refs/`.
 
-Install Python 3.11 or newer, open a PowerShell terminal in this folder, and run:
+## Results and limits
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+- The recorded site alarm is detected about **2 s** after it starts, through a small speaker with room noise; a different synthetic siren stays "quiet".
+- It only recognises the sounds it was given: the same alarm model pitched 3 % differently was missed. **Record each site's own alarm.**
+- Detection depends on microphone placement and background noise. If it gives false alarms, record a cleaner reference or raise the threshold (e.g. 0.3).
+- Not validated for factory safety use.
 
-Record your own alarm reference. Play the alarm near the microphone throughout the recording.
-
-```powershell
-.\.venv\Scripts\python.exe live_alarm.py record
-```
-
-Try the detector without sending notifications:
-
-```powershell
-.\.venv\Scripts\python.exe live_alarm.py listen --dry-run
-```
-
-## Telegram alerts
-
-Create a bot using [BotFather](https://t.me/BotFather). Open the new bot, press Start and send it a message. Run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start_telegram_alarm.ps1
-```
-
-Copy the bot token when asked and press Enter. Select the chat ID printed by the script. It sends a test message and then listens until Ctrl+C is pressed. Keep the token private. Telegram notifications require an internet connection.
-
-The listener defaults to a match threshold of 0.23. Test it with your alarm and background sounds and adjust with the `--threshold` option when running `live_alarm.py listen`. The score is a similarity measure, not a probability. The system has not been validated for factory safety use.
+`start_telegram_alarm.ps1` and the `listen` command are the original stand-alone prototype (before the box and server existed) and are not used by the product.

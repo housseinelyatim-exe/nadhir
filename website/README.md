@@ -1,22 +1,8 @@
 # NADHIR website
 
-NADHIR is a proposed non-invasive monitoring box for transformer substations in Tunisian factories. This website presents the concept and a simulated alert sequence. It runs independently of the Flask API, React dashboard and physical hardware.
+NADHIR is a proposed non-invasive monitoring box for transformer substations in Tunisian factories. This website presents the concept and a simulated alert sequence. It is independent of the dashboard and the hardware.
 
-## Start on Windows
-
-1. Right-click **NADHIR-Website.zip**, select **Extract All**, then open the inner **nadhir-website** folder. Keep all folders together.
-2. For a quick look, double-click **index.html**. For editing and reliable testing of 3D assets, use the local HTTP preview below.
-3. In VS Code, choose **File → Open Folder** and select the folder containing **index.html**. Choose **Terminal → New Terminal** and select **PowerShell**. With Python 3 installed, run:
-
-   ```powershell
-   Get-Item .\index.html
-   python --version
-   python -m http.server 8000 --bind 127.0.0.1
-   ```
-
-4. Open **http://127.0.0.1:8000/** in your browser. Keep the terminal open. After an edit, press **Ctrl+S** in VS Code and **Ctrl+R** in the browser. Press **Ctrl+C** in the terminal to stop the server.
-
-If Python is missing, use VS Code’s **Live Server** extension and choose **Open with Live Server** on index.html, or install Python 3 for Windows and reopen VS Code. If port 8000 is busy, use **8001** in both the command and URL. The site uses locally supplied assets and classic scripts. No npm installation, build step or batch file is required.
+Live at **https://nadhir-app.tech** (and `www.`), served as static files by the NADHIR server. It is hidden from search engines (`noindex`) until `LANDING_PUBLIC=1` is set in the server deploy.
 
 ## Where to edit
 
@@ -112,7 +98,7 @@ Front, back, side and top photographs taken square-on, one overall dimension and
    | **email** | Your public email address, such as **hello@example.com**. The website creates the clickable email link. |
    | **telephone** | Your public number including the country code, such as **+216** followed by the eight digits for a Tunisian number. Spaces are fine. The website creates the call link. |
 
-4. Press **Ctrl+S**, refresh the local preview and open **Contact**. Each empty value displays **To be confirmed**. You can fill in the three fields at different times.
+4. Save, deploy the server, then open **Contact** on https://nadhir-app.tech. Each empty value displays **To be confirmed**. You can fill in the three fields at different times.
 5. Republish the updated folder to the same hosting project to show the changes on the live website.
 
 ## Existing demo, contact and branding
@@ -126,16 +112,13 @@ Front, back, side and top photographs taken square-on, one overall dimension and
 
 | What you see | What to check |
 |---|---|
-| An image is blank or shows a generic icon | Check its filename, extension, capitalization and folder against **js/config.js**. Open the image path directly on your local server. |
+| An image is blank or shows a generic icon | Check its filename, extension, capitalization and folder against **js/config.js**. Open the image path directly in the browser (`https://nadhir-app.tech/assets/...`). |
 | Team or partner cards disappear after an edit | Compare the edited entry to the examples. Check commas, quotes, braces and square brackets. In the browser press **F12 → Console** to locate a syntax error. |
-| The website displays older content | Save the file, confirm that the server is serving the edited folder, then use **Ctrl+F5**. |
-| The 3D view is unavailable | Try the local HTTP preview and a current browser. Keep **js/vendor/** intact. The poster remains available when a viewer cannot start. |
+| The website displays older content | Check that the server was deployed after the edit, then use **Ctrl+F5**. |
+| The 3D view is unavailable | Try a current browser. Keep **js/vendor/** intact. The poster remains available when a viewer cannot start. |
 | Text appears immediately | The reveal runs once when the top of the text reaches the middle of the screen. It takes 1.25 seconds. Reaching the bottom of the page also reveals any remaining visible text. With reduced motion enabled, content appears immediately. Text remains readable if animation is unavailable. |
 | An inquiry stays on the page without being sent | The public form endpoint is empty or invalid. Configure it in **js/config.js** and test a submission to your own inbox. |
 
-## Deploy in three steps
+## Publish a change
 
-1. Extract the ZIP and test the folder containing **index.html**, **css/**, **js/** and **assets/** locally.
-2. Upload that entire folder to your static host. For Netlify, sign in and use [Netlify Drop](https://app.netlify.com/drop). No build command is necessary.
-3. Open the published HTTPS address in a private browser window and on a phone. Check the section links, open the model, run the simulated alert and verify your contact settings. Use the same hosting project for subsequent updates.
-
+Edit the files in `website/`, then deploy the server as in [`../deploy/README.md`](../deploy/README.md) (*Deploy new code*): the setup copies `website/` to `/var/www/nadhir` and the change is live at https://nadhir-app.tech. When the content is final, add `LANDING_PUBLIC=1` to the deploy command so search engines may index it.

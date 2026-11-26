@@ -1,16 +1,8 @@
 # NADHIR dashboard (web page)
 
-React + Vite. It talks only to the Flask API (`/api/...`, same origin, session cookie). How to run the whole dashboard, logins and customers: see [`../README.md`](../README.md).
+React + Vite. It talks only to the Flask API (`/api/...`, same origin, session cookie). Logins and customers: see [`../README.md`](../README.md).
 
-## Run
-
-```bash
-npm install
-npm run dev          # http://localhost:5173, forwards /api to http://127.0.0.1:8080
-npm run build        # dist/ — served by api.py (port 8080) and, on the server, by Caddy
-```
-
-On Windows use `npm.cmd` instead of `npm` (PowerShell may block `npm.ps1`); see [`../../TESTING_WINDOWS.md`](../../TESTING_WINDOWS.md).
+Live at **https://dashboard.nadhir-app.tech**. The server builds it (`npm run build` in `deploy/server-setup.sh`) and the API serves it behind Caddy (HTTPS).
 
 ## Pages (`src/pages/`)
 
