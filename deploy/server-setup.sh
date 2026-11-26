@@ -4,6 +4,13 @@
 #
 #   DOMAIN=nadhir-demo.duckdns.org EMAIL=you@example.com bash deploy/server-setup.sh
 #
+# The landing page (website/) is served at LANDING (default www.$DOMAIN). Until it holds the final
+# content it asks search engines not to index it; set LANDING_PUBLIC=1 to allow indexing.
+# DOMAIN_ALIASES and LANDING may list several names (space-separated), e.g. to keep an old address
+# working while boxes move to a new domain:
+#   DOMAIN=dashboard.nadhir-app.tech DOMAIN_ALIASES=16-192-100-31.sslip.io \
+#   LANDING="nadhir-app.tech www.nadhir-app.tech www.16-192-100-31.sslip.io" bash deploy/server-setup.sh
+#
 # Installs Flask + the built dashboard, Caddy (automatic HTTPS from Let's Encrypt),
 # a service that starts on boot and a nightly database backup. Run it again after a git pull to update.
 set -euo pipefail
@@ -11,6 +18,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOMAIN="${DOMAIN:?set DOMAIN to the domain name of this server, e.g. DOMAIN=nadhir-demo.duckdns.org}"
 EMAIL="${EMAIL:-}"
+DOMAIN_ALIASES="${DOMAIN_ALIASES:-}"
+LANDING="${LANDING:-www.$DOMAIN}"
+DASHBOARD_HOSTS="$(echo $DOMAIN $DOMAIN_ALIASES | sed 's/ \+/, /g')"   # Caddy wants "a, b"
+LANDING_HOSTS="$(echo $LANDING | sed 's/ \+/, /g')"
+LANDING_PUBLIC="${LANDING_PUBLIC:-0}"
 USER_NAME="$(id -un)"
 BACKUP_DIR="$HOME/nadhir-backups"
 
@@ -71,15 +83,29 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
 
-echo "== HTTPS with Caddy for $DOMAIN"
+echo "== Landing page (website/) → /var/www/nadhir, served at $LANDING"
+sudo mkdir -p /var/www/nadhir
+sudo rsync -a --delete --exclude README.md "$ROOT/website/" /var/www/nadhir/
+sudo chmod -R a+rX /var/www/nadhir
+ROBOTS=""
+[ "$LANDING_PUBLIC" = "1" ] || ROBOTS='header X-Robots-Tag "noindex, nofollow"'
+
+echo "== HTTPS with Caddy for $DASHBOARD_HOSTS and $LANDING_HOSTS"
 sudo tee /etc/caddy/Caddyfile >/dev/null <<CADDY
 {
 	${EMAIL:+email $EMAIL}
 }
-$DOMAIN {
+$DASHBOARD_HOSTS {
 	encode gzip
 	reverse_proxy 127.0.0.1:8080
 	header Strict-Transport-Security "max-age=31536000"
+}
+$LANDING_HOSTS {
+	encode gzip
+	root * /var/www/nadhir
+	file_server
+	header Strict-Transport-Security "max-age=31536000"
+	$ROBOTS
 }
 CADDY
 
@@ -114,7 +140,8 @@ sleep 3                                       # the API creates .device_token on
 
 cat <<DONE
 
-Done. Dashboard: https://$DOMAIN   (the HTTPS certificate can take a minute the first time)
+Done. Dashboard: https://$DOMAIN   Landing page: https://${LANDING%% *}
+(the HTTPS certificates can take a minute the first time)
 
 Next, in $ROOT/dashboard/backend:
   1. Login:            .venv/bin/python api.py create-user admin

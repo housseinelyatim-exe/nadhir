@@ -23,9 +23,17 @@ The Pi only reads the instruments. The server keeps the dashboard, the database 
 
 Rough cost: about $7–10 per month (instance + disk + public IP), so the $100 credit lasts many months. Check the remaining credit under *Billing → Credits*.
 
-## 2. A free domain name (needed for HTTPS)
+## 2. Domain name (needed for HTTPS)
 
-At [duckdns.org](https://www.duckdns.org) sign in, create a subdomain (e.g. `nadhir-demo`) and set its IP to the Elastic IP. You now have `nadhir-demo.duckdns.org`.
+Current setup: **`nadhir-app.tech`** (free with the GitHub Student Pack, managed at namify.get.tech → Manage domain → DNS). Three A records point to the Elastic IP:
+
+| Host | Value | Serves |
+|---|---|---|
+| `@` | 16.192.100.31 | landing page `nadhir-app.tech` |
+| `www` | 16.192.100.31 | landing page |
+| `dashboard` | 16.192.100.31 | dashboard + box API `dashboard.nadhir-app.tech` |
+
+Without a domain, `<ip-with-dashes>.sslip.io` works too (free hostname pointing to the IP); the old `16-192-100-31.sslip.io` addresses are kept as aliases so earlier boxes and links keep working.
 
 ## 3. Install on the server
 
@@ -33,7 +41,8 @@ At [duckdns.org](https://www.duckdns.org) sign in, create a subdomain (e.g. `nad
 ssh -i nadhir.pem ubuntu@<elastic-ip>
 git clone https://github.com/housseinelyatim-exe/nadhir.git     # private repo: GitHub username + personal access token
 cd nadhir
-DOMAIN=nadhir-demo.duckdns.org EMAIL=you@example.com bash deploy/server-setup.sh
+DOMAIN=dashboard.nadhir-app.tech DOMAIN_ALIASES=16-192-100-31.sslip.io \
+  LANDING="nadhir-app.tech www.nadhir-app.tech www.16-192-100-31.sslip.io" bash deploy/server-setup.sh
 ```
 
 It takes about 5 minutes. It installs the API, the built dashboard, Caddy (automatic HTTPS), a service that starts on boot and a nightly backup to `~/nadhir-backups`. Then:
@@ -45,7 +54,7 @@ cd ~/nadhir/dashboard/backend
 # then add your customers: see "Adding a customer" below
 ```
 
-Open `https://nadhir-demo.duckdns.org` and sign in.
+Open `https://dashboard.nadhir-app.tech` and sign in.
 
 ## Adding a customer
 
@@ -80,7 +89,7 @@ Most of this is also on the dashboard's **Customers** page (vendor staff only): 
 On the Pi (in `~/nadhir`):
 
 ```bash
-API_URL=https://nadhir-demo.duckdns.org NADHIR_DEVICE_TOKEN=<that customer's box token> bash box/pi/install.sh
+API_URL=https://dashboard.nadhir-app.tech NADHIR_DEVICE_TOKEN=<that customer's box token> bash box/pi/install.sh
 ```
 
 Add `SOURCE=picam`, `GPIO=0` and so on as before. This installs only the sensor box, writes `box/pi/box.env`, and turns off the Pi's own dashboard. Check it with `journalctl -u nadhir-box -f`: readings should be stored, and the dashboard shows them.
