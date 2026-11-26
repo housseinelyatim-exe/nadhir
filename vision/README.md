@@ -2,7 +2,7 @@
 
 Reads **analog dials** and **alarm lamps** from an image and returns a JSON in the format expected by the Nadhir dashboard.
 
-This is the vision part (Group 3) of the Nadhir Phase 3 prototype: an image goes in, a reading with a confidence score and a status comes out. It runs on a laptop with no camera installed on site (test images replace the camera).
+This is the vision part (Group 3) of the Nadhir Phase 3 prototype: an image goes in, a reading with a confidence score and a status comes out. In the product it runs on the box (Raspberry Pi), on every camera image; see [`../box/README.md`](../box/README.md).
 
 ## How it works
 
@@ -87,33 +87,15 @@ Setup:
 - Paths to Google Drive are set at the top of each notebook; change them there.
 - `QUICK_TEST = True` in notebook 03 runs a very short training to check the whole pipeline.
 
-## Use the reader
+## Calibration
 
-```bash
-pip install -r requirements.txt
-export NADHIR_MODELS=models            # folder containing G.pt, K.pt, B.pt
-python src/nadhir_reader.py photo.jpg
-```
+Each gauge is set in `box/box_config.json` on the box (never overwritten by updates):
 
-```python
-import os; os.environ['NADHIR_MODELS'] = 'models'
-import nadhir_reader as nr
-
-nr.DIALS = [{'dial_id': 'oil_temp', 'vmin': 0, 'vmax': 120, 'unit': '°C', 'roi': None}]
-nr.LAMPS = [{'lamp_id': 'alarm_red', 'roi': None}]
-
-reading = nr.read_image('photo.jpg')       # dict in the dashboard format
-reading = nr.read_sequence(five_images)    # smooths each dial with the median of 5 readings
-```
-
-### Calibration
-
-- **One dial = one entry** in `nr.DIALS`: `dial_id`, `vmin`, `vmax`, `unit`, optional `roi` (`[x1, y1, x2, y2]` in pixels). Without a `roi`, dials are matched from left to right.
-- `vmin` / `vmax` are the scale values **at the places where K puts the `min` and `max` points** (check the annotated image), not always the smallest and largest printed numbers. The scale must be linear.
-- `clockwise=False` if a scale runs counter-clockwise.
+- **One dial = one entry**: `dial_id`, `vmin`, `vmax`, `unit`, optional `roi` (`[x1, y1, x2, y2]` in pixels). Without a `roi`, dials are matched from left to right.
+- `vmin` / `vmax` are the scale values **at the places where K puts the `min` and `max` points** (check the annotated snapshot), not always the smallest and largest printed numbers. The scale must be linear.
 - **Without calibration the reader returns `0 to 100`: the position of the needle as a percentage of the full scale, not a physical value.**
-- Lamps: one entry per lamp in `nr.LAMPS` (`lamp_id`, optional `roi`).
-- Useful constants in `nadhir_reader.py`: `DIAL_OK`, `DIAL_UNCERTAIN`, `LAMP_OK`, `LAMP_UNCERTAIN`, `END_TOL_DEG` (tolerance in degrees at both ends of the scale), `USE_HSV_CHECK`.
+- Lamps: one entry per lamp (`lamp_id`, `color`, optional `roi`).
+- Tuning constants in `src/nadhir_reader.py`: `DIAL_OK`, `DIAL_UNCERTAIN`, `LAMP_OK`, `LAMP_UNCERTAIN`, `END_TOL_DEG` (tolerance in degrees at both ends of the scale), `USE_HSV_CHECK`.
 
 ### Integration with the dashboard
 

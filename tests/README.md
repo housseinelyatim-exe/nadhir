@@ -1,10 +1,8 @@
 # Tests
 
-```bash
-bash tests/run_all.sh          # everything (about 5 s); exit code 1 if anything fails
-```
+GitHub Actions runs `tests/run_all.sh` on every push (`.github/workflows/tests.yml`); a red cross on the commit or pull request means a test failed.
 
-Each test file uses its own throwaway database (`_env.py`), never `dashboard/backend/nadhir.db`. Telegram is replaced by a fake bot, so no message is sent. Only the Python standard library and the backend requirements (Flask, requests) are needed. GitHub Actions runs the same script on every push (`.github/workflows/tests.yml`).
+Each test file uses its own throwaway database (`_env.py`), never `dashboard/backend/nadhir.db`. Telegram is replaced by a fake bot, so no message is sent. Only the Python standard library and the backend requirements (Flask, requests) are needed.
 
 | File | What it proves |
 |---|---|

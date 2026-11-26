@@ -34,7 +34,7 @@ Only chats linked to a contact can answer. A button pressed from another chat is
 
 ## Setup (once, about 10 minutes)
 
-All commands run in `dashboard/backend` on the machine that runs the API (on Windows use `.venv\Scripts\python` instead of `.venv/bin/python`).
+Already done on the NADHIR server (bot **@nadhiralert_bot**). For a new server, the commands run on it (`ssh nadhir-server`, then `cd ~/nadhir/dashboard/backend`).
 
 **1. Create the bot.** In Telegram open [@BotFather](https://t.me/BotFather), send `/newbot`, and pick a name and a username ending in `bot`. Copy the token it gives you.
 
@@ -46,7 +46,7 @@ All commands run in `dashboard/backend` on the machine that runs the API (on Win
 
 You can set `TELEGRAM_BOT_TOKEN` in the environment instead. Keep the token private: anyone who has it can send messages as the bot.
 
-**3. Restart the API.** The log shows `[telegram] connected as @your_bot`.
+**3. Restart the API** (`sudo systemctl restart nadhir-api`). The log (`journalctl -u nadhir-api`) shows `[telegram] connected as @your_bot`.
 
 **4. Add the contacts in the dashboard:** go to **Settings → Escalation contacts → + Add contact** and enter the name, role, phone (international format, kept for SMS later) and order (1 = alerted first; leave it empty for a guard). You can edit, reorder or delete contacts there at any time. Changes apply to the next alert, with no restart.
 
@@ -62,23 +62,20 @@ Contacts belong to one substation: a customer with several sites keeps a separat
 .venv/bin/python api.py test-alert --site <site id> --level INTERVENE_NOW  # contact 1 + guards
 ```
 
-Within about 10 s contact 1 gets the message. Press **On my way**. The message now shows "✓ You replied", and the alert's detail page in the dashboard lists the recipient and the reply. To watch escalation quickly, run `sqlite3 nadhir.db "UPDATE settings SET value='60' WHERE key='escalation_delay_s'"`, create a test alert and don't answer it. Set the value back to `300` afterwards.
+Within about 10 s contact 1 gets the message. Press **1** (acknowledge), then a decision. The message shows "✓ You replied", and the alert's detail page in the dashboard lists the recipient and the reply. To watch escalation quickly, set the escalation delay to 1 minute in **Settings → Substation and alert timing**, create a test alert and don't answer it; set it back to 5 minutes afterwards. A real end-to-end test: a hot test image on the box (see [RASPBERRY_PI.md](RASPBERRY_PI.md), section 4).
 
 ## Settings
 
 Per substation, in **Settings → Substation and alert timing** (or on the setup screen): how long before escalating (default 5 min), how long the box may stay silent before a SYSTEM OFFLINE alert (default 2 min), and the time zone used for night-time quiet hours.
 
-## Where to run the API
+## Why the API runs on the server
 
-The Raspberry Pi reads the instruments and posts to the API. The API sends the alerts and must reach `api.telegram.org`, so it needs internet access.
-
-- **API on the Pi** (the default from `box/pi/install.sh`) works for alerts from readings. But if the Pi loses power, crashes or loses its network, **no one is told**, because the machine that should send the SYSTEM OFFLINE alert is the one that is down.
-- **API on a separate always-on machine** (a server or a cloud VM), with the Pi as the sensor box only (`deploy/README.md`): a dead Pi or a cut network produces a SYSTEM OFFLINE alert after 2 minutes. **Use this for a deployment.**
+The box reads the instruments and posts to the server; the server sends the alerts. If a box loses power, crashes or loses its network, the server notices the silence and sends SYSTEM OFFLINE after 2 minutes. Were the alerts sent from the box, nobody would be told when it fails.
 
 ## Limits
 
 - Telegram needs internet at the API and on the phones. SMS would not, which is why the design specifies it.
 - Telegram is free but offers no delivery guarantee. The dashboard records when a message was *sent*, not when it was read.
 - Run only **one** API per bot token. Two programs reading the same bot's updates conflict. The alarm listener's `listen` command only sends messages, so it can share the bot.
-- The simulator writes its own made-up recipients, so its alerts are **not** sent on Telegram. Use `api.py test-alert` to try the bot.
+- Simulator alerts are **not** sent on Telegram. Use `api.py test-alert` to try the bot.
 - Alerts older than 12 hours are never sent. This happens, for example, if the contacts were linked long after the alert was raised.
